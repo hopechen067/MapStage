@@ -1,47 +1,67 @@
-# Tuner · antique MapLibre
+# MapStage Studio (`tuner/`)
 
-Live CSS / paint tuner for **MapStage**.
+Live Look / CSS / paint / isolate parameter tuner for **MapStage**, published under `/studio/` on the site.
 
-## Start
+## Start (HTTP only)
+
+Full site layout (recommended, matches GitHub Pages):
+
+```bash
+node mapstage/site/serve.mjs      # http://127.0.0.1:8770/studio/
+```
+
+Studio only:
 
 ```bash
 cd mapstage/tuner
-python -m http.server 8765
+python -m http.server 8765        # http://127.0.0.1:8765/
 ```
 
-Open [http://localhost:8765/](http://localhost:8765/).
+Do **not** open `index.html` via `file://` — preset fetch and `assets/sample-sites.json` require HTTP.
 
-Layout: top bar (site nav, **地图 | 地球** projection, light/dark, **导出**), scene pills over the map, and a parameter panel on the right that stays open next to the map (it does not cover it; on narrow screens it opens over the map). The panel has five sections reachable from its sticky tabs: 外观 (lighting, theme, satellite, hillshade, CSS grade), 图层 (switches + water colors), 镜头, 拆出 (region chips), 预设 (summary, local cache). Colors are the site's tokens and follow the site's light/dark choice (`localStorage` key `mapstage-site-theme`). `ui.viewMode` is `"map"` or `"globe"`. Recorded HyperFrames shots should stay on map + `jumpTo`.
+Layout: top bar (site nav, **地图 | 地球** projection toggle, light/dark theme toggle, **导出**), scene pills over the map, and a right-hand panel with five tabs (**图层**, **风格**, **镜头**, **拆出**, **预设**). Design tokens live in `assets/tokens.css` (shared with `site/assets/site.css`, theme persisted in `mapstage-site-theme`). Studio parameters persist in `localStorage` under `mapstage-studio-v1` (automatically migrating legacy `china-antique-maplibre-tuner-v1`).
 
-HTTP (or localhost) only — do not use `file://`.
+## Architecture (modular assets)
+
+No bundler and no npm runtime dependencies (MapLibre GL JS 5.6.0):
+
+| File | Role |
+|------|------|
+| `assets/tokens.css`, `assets/tuner.css` | Shared light/dark design tokens + Studio styles |
+| `assets/tuner-util.js`, `assets/tuner-params.js` | Stateless helpers, v3 `DEFAULT_PARAMS`, `mergeParams`, `exportParams`, storage migration |
+| `assets/mapstage-look.js` | Pure basemap styles, skins, night-lights, contrast helpers (shared with `mapstage-story.js`) |
+| `assets/tuner-isolate.js` | Region isolate & terrain-island controller (`window.AntiqueTunerIsolate`) |
+| `assets/tuner-map.js` | MapLibre lifecycle, tile config, style builder, camera/globe, cities, `terrainRise` (`window.AntiqueTunerMap`) |
+| `assets/tuner-vector.js` | Studio vector color / elevation / skin / basemap panel UI (`window.AntiqueTunerVector`) |
+| `assets/tuner-app.js` | Top-level Studio coordinator (controls, scenes, preset import/export/reset) |
+| `assets/tuner-shell.js`, `assets/site-nav.js` | Chrome nav, light/dark switch, panel tabs, canvas resize |
 
 ## Tile config
 
 | File | Role |
 |------|------|
-| `map-tiles.config.js` | Default public config (**satellite off**, Terrarium on) |
-| `map-tiles.config.example.js` | Documented template |
+| `map-tiles.config.js` | Default public config (**EOX Sentinel-2 cloudless** satellite + **AWS Terrarium** DEM + GeoNames simulated `assets/night-lights.png`) |
+| `map-tiles.config.example.js` | Documented template matching the default schema (incl. `nightLights` and optional `MAPSTAGE_REF_SRC`) |
 | `map-tiles.config.local.js` | Optional personal overrides (**gitignored**) |
 
-Enable a raster basemap only with tile URLs you are allowed to use. See repo root `NOTICE.md`.
+Enable alternative raster basemaps only with tile URLs you are allowed to use. See repo root [`NOTICE.md`](../../NOTICE.md).
 
-## Verify assets
+## Verify
 
 ```bash
+cd mapstage/tuner
 node verify.mjs
 ```
 
-Checks for `index.html`, `hexi-map-shot.html`, `assets/map-fx.js`, tile config, city/isolate assets, and default presets.
+Runs all 25 unit test suites (engine, Studio modules, data scripts, runtime CLI, site/build/install-skill), schema/JSON checks, `geojson.cn` license gate, markdown relative-link guard, and UTF-8 / JS syntax checks. Ends with `verify ok`.
 
-Production cut demo (HTTP): [hexi-map-shot.html](./hexi-map-shot.html) — precache then `jumpTo`, no `easeTo`.
+## Defaults & data
 
-## Defaults
+- Canonical preset: [`presets/antique-default.json`](./presets/antique-default.json) (v3: `mapstage` block, `backgroundColor: "#000000"`, `css.vignetteStrength: 0`)
+- Basemap styles & skins (`assets/vector-paint.js` + `assets/mapstage-look.js`): 8 basemap styles (`satellite` / `natural` / `atlas` / `paper` / `ink` / `qinglv` / `nightlights` / `dusk`) and 5 vector skins (`parchment` / `aged` / `ink` / `silk` / `night`)
+- Sites: `assets/sample-sites.json` (rendered via MapLibre native `fill-extrusion` in `assets/han-city-3d.js`)
+- Water / roads: OpenFreeMap vector tiles, no local hydrography data file (see [`DATA-PROVENANCE.md`](../../DATA-PROVENANCE.md))
+- Region isolate: `assets/region-isolate.js` + `assets/region-isolate-data.js` (Natural Earth 10m China POV + OSM provincial/city silhouettes; see [`DATA-PROVENANCE.md`](../../DATA-PROVENANCE.md))
+- Public site: `node mapstage/site/build.mjs` publishes `mapstage/site/` at `/` and this `tuner/` runtime under `/studio/` (excluding `scripts/`, `README.md`, tests, and local configs)
 
-- Preset: `preset-antique-default.json` (copy: `presets/antique-default.json`)
-- Vector skins: the Studio **风格** tab (skins, elevation ramp, layer colours; switches live in **图层**; `assets/tuner-vector.js`) carries 5 switchable skins, 海拔设色 (20 editable stops), 等高线 and per-layer 图层颜色; `vector-layers.html` stays only as the 6.6 ESM experiment page (no longer in the nav, `?family=` deep links redirect to Studio). Skins (`assets/vector-paint.js` `SKINS`): 宣纸古卷 `parchment` (default) / 陈旧羊皮 `aged` / 墨色山水 `ink` / 绢本重彩 `silk` / 暗夜星图 `night`. Deep link `?family=skin&variant=ink`. Isolate / water / cities stay on `index.html` (patched MapLibre 5.6). A skin = 15 layer colors + CSS grade (sepia/warm-tint/vignette); exported JSON carries `family` + `skin` + `css` alongside `vector`. Terrain slider defaults to **真实海拔 1.0** (Terrarium metres 1:1, `setTerrainEx(..., { budget: false })`); 夸张 1.6 is the antique preset. Use the **祁连** scene (zoom≈10.6 · pitch≈70) to see the mesh — a China overview looks flat even at 1.6.
-- Sites: `assets/sample-sites.json`
-- Water / roads: OpenFreeMap vector tiles, no local data file (see root `DATA-PROVENANCE.md`)
-- Region isolate: `assets/region-isolate.js` + `assets/region-isolate-data.js` (national-atlas China outline incl. Zangnan / islands + OSM silhouettes — `DATA-PROVENANCE.md`)
-- Public demo: GitHub Pages publishes this `tuner/` folder to the site root (`assets/…` paths stay relative)
-
-Export JSON, then migrate into HyperFrames. Do not host final renders on this page.
+Keep Studio as a parameter-design tool only — export v3 preset JSON and render video scenes via `site/host.html` + `runtime/render.mjs`.

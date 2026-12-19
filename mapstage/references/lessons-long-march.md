@@ -107,13 +107,13 @@
 
 | 长征 / 四渡里的做法 | MapStage 对应 | 状态 |
 |---|---|---|
-| route + cv + draw / hold | `routes[]` + `addRoute` | 原型（MapStageKit） |
-| camfit.fit + Rig 缓推 | `shots[].fit` + `cameraAt` | 原型 |
-| place / pname 三态、APPROX | `sites[]` + `beats[]` + `addLabel` | 原型 |
-| 合规清理 | `complianceCheck` + 默认底图 | 原型 |
-| shoot_v4 分层截帧 / 续拍 / 局部重拍 | Stage 截帧器 | P2 |
+| route + cv + draw / hold | `routes[]` + `shapeRoute` / `sliceRoute` | 已实现（`MapStage`） |
+| camfit.fit + Rig 缓推 | `shots[].fit` + `fitCamera` / `cameraAt` | 已实现（`MapStage`） |
+| place / pname 三态、APPROX | `sites[]` + `beats[]` + 七级 `LABEL_CSS` | 已实现（`MapStage`） |
+| 合规清理 | `complianceCheck` + 十段线 + 默认底图 | 已实现（`MapStage`） |
+| shoot_v4 分层截帧 / 续拍 / 局部重拍 | `runtime/shoot.mjs` + `runtime/render.mjs`（两段出片） | 已实现（Stage） |
 | enemy_movements 分级表 | `routes[].confidence` + 番号分级 | 规范已定 |
-| cz_card / stamp / pair / tbl | `cards[]` | P1 |
-| 季节皮肤 skin.png | Look 层季节关键帧 | P3 |
-| 三维窗协议（hideTerrain、叠暗、plan / shot3） | Stage 转场 | P3 |
-| QA 阈值（硬切、冻帧、露底） | Stage QA | P2 |
+| cz_card / stamp / pair / tbl / pho / tele / doc | `cards[]`（8 种内置版式） | 已实现（`MapStage`） |
+| 季节皮肤 skin.png | Look 层季节关键帧 | 规划中（P3） |
+| 三维窗协议（hideTerrain、叠暗、plan / shot3） | Stage 转场 | 规划中（P3） |
+| QA 阈值（硬切、冻帧、露底） | `runtime/qa.mjs`（含逐帧合规与四类验收帧） | 已实现（Stage QA） |

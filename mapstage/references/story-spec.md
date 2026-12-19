@@ -33,7 +33,7 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 
 | 字段 | 说明 |
 |---|---|
-| `basemap` | 底图样式 id，与调参台「底图样式」同一张表（`tuner-vector.js` 的 `BASEMAP_STYLES`）：`natural` / `atlas` / `paper` / `ink` / `qinglv` / `nightlights` / `dusk`。决定海拔设色、山影配色、配套皮肤、水系开关，夜景再加灯光与夜光图。各样式用途见 [底图样式](look.md#basemap)。`satellite` 不可用（叙事运行时没有卫星栅格，校验会报错）。**优先于** preset 的 `ui.basemapId` |
+| `basemap` | 底图样式 id，与调参台「底图样式」同一张表（`mapstage-look.js` 的 `MapStageLook.BASEMAP_STYLES`）：`natural` / `atlas` / `paper` / `ink` / `qinglv` / `nightlights` / `dusk`。决定海拔设色、山影配色、配套皮肤、水系开关，夜景再加灯光与夜光图。各样式用途见 [底图样式](look.md#basemap)。`satellite` 不可用（叙事运行时没有卫星栅格，校验会报错）。**优先于** preset 的 `ui.basemapId` |
 | `skin` | 皮肤 id：`parchment` / `aged` / `ink` / `silk` / `night`，见 [SKINS](api-look.md#antiquevectorpaint-skins)。没写 `basemap` 时 preset 的 `ui.skinId` 优先；写了 `basemap` 时 `look.skin` 覆盖底图配套皮肤 |
 | `terrain` | 地形夸张，`false` 关闭；缺省取 preset 里的值，再缺省 1 |
 | `nightLights` | 夜景的夜光数据源，写法同 `map-tiles.config.js` 的 `nightLights`（`image + bounds` / 等经纬 `image` / `tiles`）。缺省用仓库自带的 `assets/night-lights.png`（GeoNames 模拟）。`mount` 的 `opts.nightLights` 优先于它 |
@@ -42,7 +42,7 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 
 **preset 兼容。** 调参台导出的 preset 里有 `ui.basemapId` 和 `vector.*`（`relief` / `elevStops` / `reliefOpacity` / `lights` / `nightRaster` / `landcover` / `paint`），运行时照着画：
 
-- `story.look.basemap` 没写，或与 `ui.basemapId` 相同 → 用 preset 里的实际值（含改过的色阶、`maplibre.hillshade` 配色、`ui.showWater`）。
+- `story.look.basemap` 没写，或与 `ui.basemapId` 相同 → 用 preset 里的实际值（含改过的色阶、`mapstage.hillshade` / 旧 `maplibre.hillshade` 配色、`ui.showWater`）。
 - `story.look.basemap` 与 preset 不同 → 按该底图样式的默认值画，preset 的 `vector` 与皮肤不带过去。
 - preset 的 `ui.basemapId` 为空但 `vector.relief` / `lights` / `nightRaster` 开着（调参台里改过色阶后 id 会清空）→ 照 `vector.*` 原样画。
 - `ui.basemapId: "satellite"` → 当作没有底图样式。
@@ -61,7 +61,7 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 | 字段 | 说明 |
 |---|---|
 | `lngLat` | WGS84 `[经度, 纬度]`。注意四渡赤水坐标表是「纬度,经度」，导入时要换序 |
-| `tier` | `capital` / `large` / `medium` / `small` / `pass` / `station` / `ordos`，决定字号与图标 |
+| `tier` | `capital` / `large` / `medium` / `small` / `pass` / `station` / `ordos`，决定字号与图标（`LABEL_CSS` 区分七级样式） |
 | `confidence` | `A` 正史可考 / `B` 互证 / `C` 推测。**C 级不得精确落点**，自动视为 `approx` |
 | `approx` | 位置约，标签加「（约）」。史学有争议的地点（如汉玉门关）必须为 true |
 | `label.side` | `right`（默认）/ `left`，两点太近时用来避让 |
@@ -86,7 +86,7 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 | `draw` | `[t0, t1]` 行进窗口。按**里程**匀速推进，窗口外停在起点 / 终点 |
 | `hold` | 线画完后保留到何时；**按段末收**，不拖进下一段 |
 | `ghost` | 全程淡底虚线（先告诉观众要去哪） |
-| `label.mode` | `visible` / `calloutOnly` / `hidden` |
+| `label` / `label.mode` | `visible` / `calloutOnly` / `hidden`（**v1 预留元数据字段**，`mapstage-story.js` 暂不直接绘制路线文字标注，用于脚本 / 宿主说明） |
 
 角色 → 画法（四渡赤水分级表）：
 
@@ -131,7 +131,7 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 ]
 ```
 
-`fit` 给地点 id 列表或 `route:<id>`，运行时按安全区反算机位；也可以直接给 `center` / `zoom` / `pitch` / `bearing`。规则见 [镜头](camera.md)。
+`fit` 给地点 id 列表或 `route:<id>`，运行时按安全区（顶层可选 `safeArea`，默认 `[0.06, 0.22, 0.94, 0.78]`）反算机位；也可以直接给 `center` / `zoom` / `pitch`（上限 80°）/ `bearing`。规则见 [镜头](camera.md)。
 
 ## cards 字卡 {#cards}
 
@@ -155,7 +155,7 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 { "t0": 4, "t1": 8,  "kind": "telegram", "text": "（此处放有出处的电文原文）", "sub": "发报人 · 日期" }
 ```
 
-弹窗（四渡赤水）分决策窗 / 敌判窗 / 战术窗 / 结果窗，同屏 1 个、不超过 3 行，弹窗期间地图停 1–2 秒。
+> **预留约定（四渡赤水弹窗）**：决策窗 / 敌判窗 / 战术窗 / 结果窗四类战略弹窗尚为后续规划（非 v1 `cards[].kind` 内置类型）；若在宿主层自绘，遵循同屏 1 个、不超过 3 行、弹窗期间地图停 1–2 秒。
 
 ## compliance 合规 {#compliance}
 
@@ -167,11 +167,14 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 
 ## 运行时校验
 
-`MapStage.validateStory(story)` 在渲染前跑，任何一条不过都**拒绝渲染**而不是带病出片：
+渲染前与挂载时分两段校验，任何一条不过都**拒绝渲染**而不是带病出片：
 
-- [ ] 所有 `via` / `fit` / `active` 引用的 id 都存在
-- [ ] `confidence: "C"` 的地点都是 `approx`
-- [ ] 任一时刻 `primary` ≤ 1、`reaction` ≤ 2、`active` ≤ 2
-- [ ] 路线 `hold` 不超过下一段 `draw[0]`
-- [ ] `full` 时间段内合规自检全过
-- [ ] 镜头相邻关键帧间至少隔 `move` 秒（一句一动）
+1. **纯数据校验 `MapStage.validateStory(story)`**（Node 与浏览器均可单独运行）：
+   - 所有 `via` / `fit` / `active` 引用的 id 都存在
+   - `confidence: "C"` 的地点都是 `approx: true`
+   - 任一时刻 `primary` ≤ 1、`reaction` ≤ 2、`active` ≤ 2、`name` 字卡 ≤ 2
+   - 路线 `hold` 不超过下一段 `draw[0]`
+   - 镜头相邻关键帧间至少隔 `move` 秒（一句一动）
+   - `compliance.full` 时间窗格式合法
+2. **画面合规校验 `MapStage.mount(...)` / `stage.check(t)`**（需真实地图实例与视口投影）：
+   - `mount()` 在 `compliance.full` 时间段内逐秒跑 `stage.check(t)`（无境界线 / 无雾 / 无暗角 / 台湾海南南海在画内 / 十段线可见），不过直接 reject 并销毁地图；`runtime/qa.mjs` 还会对每一帧再跑 `stage.check(t)`。

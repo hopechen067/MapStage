@@ -90,7 +90,7 @@ const off = board.on('pick', ({ id, site }) => {
 
 ### board.march(from, to, opts) {#board-march}
 
-从 `from` 到 `to` 画一条推进线，结束后收起，返回 `Promise`。`opts.color`、`opts.ms`（默认 520）、`opts.hold`（收起前停留，默认 160 ms）、`opts.curve`（默认 `'auto'`，两点加弧）。
+从 `from` 到 `to` 画一条推进线，结束后收起，返回 `Promise`。`opts.color`、`opts.ms`（默认 520）、`opts.hold`（收起前停留，默认 160 ms）、`opts.curve`（默认 `'auto'`，两点加弧）。若前一次行军动画未结束就发起下一次，会自动取消旧定时器并干净收尾；未知地点 id 安全忽略。
 
 ```js
 await board.march('chengdu', 'hanzhong', { color: '#b8432f' });
@@ -98,15 +98,15 @@ await board.march('chengdu', 'hanzhong', { color: '#b8432f' });
 
 ### board.focus(id, opts) {#board-focus}
 
-镜头推到某地。`opts.zoom`（默认至少 6.5）、`opts.duration`（默认 600 ms）。
+镜头推到某地（未知 id 安全忽略）。`opts.zoom`（默认至少 6.5）、`opts.duration`（默认 600 ms）。
 
 ### board.fit(ids, opts) {#board-fit}
 
-框住给定地点（缺省全部）。`opts.padding`、`opts.maxZoom`（默认 9）、`opts.duration`（默认 0）。
+框住给定地点（缺省全部；空数组或全部未知 id 时保持当前机位不变）。`opts.padding`、`opts.maxZoom`（默认 9）、`opts.duration`（默认 0）。
 
 ### board.destroy() {#board-destroy}
 
-移除地图。
+断开容器 `ResizeObserver`、移除全部城池徽标 `Marker`、取消进行中的 `march()` 动画帧与定时器，并销毁底层 `stage` 与地图实例。
 
 ## 其它
 

@@ -9,7 +9,7 @@
 3. 起服后拍缩略图并冒烟：`node runtime/site-thumbs.mjs http://127.0.0.1:8770 <id>`（输出 `site/examples/thumbs/<id>.jpg`，有 pageerror 会失败）。
 4. 在 `tuner/` 下跑 `node verify.mjs`，末尾应为 `verify ok`。
 
-`api` 里的写法会自动链到文档锚点：`MapStage.mount` → 运行时 API · Story，`stage.seek` → 同页实例方法，`MapStageBoard.create` / `board.setCities` → 运行时 API · Board，`AntiqueVectorPaint.*` / `AntiqueMapFx.*` → 运行时 API · 底图，`story.routes` 等 → Story 规范对应小节。
+`api` 里的写法会自动链到文档锚点：`MapStage.mount` → 运行时 API · Story，`stage.seek` → 同页实例方法，`MapStageBoard.create` / `board.setCities` → 运行时 API · Board，`MapStageLook.*` / `AntiqueVectorPaint.*`（别名 `MapStageVectorPaint`）/ `AntiqueMapFx.*`（别名 `MapStageFx`）→ 运行时 API · 底图，`story.routes` 等 → Story 规范对应小节。
 
 ## 页面骨架
 
@@ -40,6 +40,7 @@
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="../studio/assets/vector-paint.js"></script>
   <script src="../studio/assets/map-fx.js"></script>
+  <!-- 用到底图样式 / 夜景可预载 ../studio/assets/mapstage-look.js；不写 mount 也会按需自动加载 -->
   <script src="../studio/assets/mapstage-story.js"></script>
   <!-- 游戏地图再加 ../studio/assets/mapstage-board.js -->
   <script>
@@ -52,8 +53,8 @@
 
 规则：
 
-- **只用正式运行时**：`MapStage`、`MapStageBoard`、`AntiqueVectorPaint`、`AntiqueMapFx`、`maplibregl`。不要用 `site/assets/stage-kit.js`，不要引官网的 `site.css` / `site.js`。
-- **路径只写相对路径**：运行时 `../studio/assets/…`，preset `../studio/presets/antique-default.json`，同目录数据 `./xxx.json`。查看页展示和复制代码时会自动换成本站绝对地址，复制出去照样能跑。
+- **只用正式运行时**：`MapStage`、`MapStageLook`、`MapStageBoard`、`AntiqueVectorPaint`（别名 `MapStageVectorPaint`）、`AntiqueMapFx`（别名 `MapStageFx`）、`maplibregl`。旧原型 `stage-kit.js` 已退役删除，不要引用官网的 `site.css` / `site.js` / `examples.js`。
+- **路径只写相对路径**：运行时 `../studio/assets/…`，preset `../studio/presets/antique-default.json`，同目录数据 `./xxx.json`。查看页展示和复制代码时会自动换成本站绝对地址，复制到本地经 HTTP 打开照样能跑。
 - 做逐帧 / 逐像素比较的示例，把 `#stage` 锁成 16:9（`margin: auto; aspect-ratio: 16 / 9; max-width: 100%; max-height: 100%`）：story 按 16:9 设计，非 16:9 的大画布上实测逐帧会不一致。
 - 地图容器固定是 `#stage` 全屏；控件放一个 `.ui` 浮层（拍缩略图时会被隐藏）。不需要的 CSS 行可以删。
 - 挂出句柄：Story 示例 `window.stage = stage`，游戏地图 `window.board = board`，不用 story 的 `window.map = map`，方便在控制台里试。注意 `<div id="stage">` 在 mount 完成前本身就是 `window.stage`，判断就绪要看 `window.stage.map`。

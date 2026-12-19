@@ -102,19 +102,29 @@ More files: [showcases/long-march-ep14/](showcases/long-march-ep14/)
 
 ## Install as an agent skill
 
-The skill lives in `mapstage/`. Copy that folder into your agent skills directory and reload skills.
+The skill lives in `mapstage/` (`SKILL.md` + `references/` + runtime). Install it into your agent skills directory and reload skills (full guide: [mapstage/references/install.md](mapstage/references/install.md)):
+
+```bash
+# One-line install via skills CLI
+npx skills add hopechen067/MapStage --skill mapstage -g
+
+# Or via GitHub CLI
+gh skill install hopechen067/MapStage mapstage --scope user
+```
+
+From a local clone (mirrors the trimmed skill manifest to `~/.claude/skills/mapstage`, `~/.grok/skills/mapstage`, and `~/.codex/skills/mapstage`):
 
 ```bash
 git clone https://github.com/hopechen067/MapStage.git
-cp -R MapStage/mapstage ~/.grok/skills/mapstage
-# or: ~/.claude/skills/mapstage, ~/.codex/skills/mapstage
+cd MapStage
+node mapstage/install-skill.mjs --dry-run
+node mapstage/install-skill.mjs
 ```
 
-On Windows (PowerShell):
+Manual copy (e.g. for a single agent or Cursor `.cursor/skills/mapstage/`):
 
-```powershell
-git clone https://github.com/hopechen067/MapStage.git
-Copy-Item -Recurse -Force .\MapStage\mapstage (Join-Path $env:USERPROFILE ".grok\skills\mapstage")
+```bash
+cp -R MapStage/mapstage ~/.claude/skills/mapstage
 ```
 
 Then tell your agent:
@@ -175,5 +185,5 @@ EOX public tiles are typically non-commercial and need attribution. This project
 - Follow each basemap / DEM / CDN provider's terms for your use case.
 - **Data:** the China outline is Natural Earth (public domain); OSM-derived shapes are ODbL. No separate hydrography pack is shipped. See [DATA-PROVENANCE.md](DATA-PROVENANCE.md) and [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md).
 - **Maps shown to the public** may need a review number (审图号) depending on platform and use; judge this for your own release.
-- **MapLibre / Three.js:** keep their licenses when redistributing builds.
+- **MapLibre:** keep its license when redistributing builds.
 - **Showcase images and video:** All Rights Reserved demo media unless noted otherwise ([LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md)).

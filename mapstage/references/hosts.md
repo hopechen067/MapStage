@@ -53,7 +53,7 @@ node runtime/render.mjs final   --out ../out/hexi                               
 
 - `host.html?story=…&precache=1` 先把所有机位 seek 一遍，再发 `ready`；组件用 `delayRender` 等它（默认 300 s）。
 - 每一帧发 `{source:'mapstage-host', type:'seek', t}`，等 `seeked`（地图 idle、标记与字体落定）后 `continueRender`；单帧默认 60 s 超时，超时 `cancelRender`，不静默拍坏帧。
-- 协议见 `tuner/assets/mapstage-hosts.js` 头部。
+- 协议见 `tuner/assets/mapstage-hosts.js`（`MapStage.hosts`）：`listen(stage, opts)` 会校验来信 `ev.source` 与 `opts.origin`（非 `'*'` 时严格比对），串行排队并发 `seek`，`detach()` 后不再回发消息；同时导出单一实现的 `MapStage.hosts.fingerprint(text)`，供 `site/host.html` 与 `runtime/lib/fingerprint.mjs` 共用。
 - 实测（Remotion 4.0.484，960×540 单帧 38–40）：和 `shoot.mjs` 同一帧的平均像素差约 1.3/255（内容一致，细节有编码差）。
 
 `npm run lint` 只证明工程链路没断，验收必须看实际帧。
@@ -64,12 +64,12 @@ node runtime/render.mjs final   --out ../out/hexi                               
 
 | 命令 | 做什么 |
 | --- | --- |
-| `preview --story <json> --out <dir> [--audio a.mp3]` | 960×540@10fps 截帧 → QA → mp4（crf23）→ 接触表 `preview-contact.jpg` |
-| `approve --out <dir>` | 记下确认的是哪一份 story + preset（指纹）。预览 QA 没过会拒绝，除非 `--allow-qa-fail` |
-| `final --out <dir>` | 1920×1080@30fps，crf18。没确认、或确认之后 story / preset 又改过，直接拒绝，要求重出预览 |
+| `preview --story <json> --out <dir> [--audio a.mp3] [--layers full\|map,hud]` | 960×540@10fps 截帧 → QA → mp4（crf23）→ 接触表 `preview-contact.jpg` |
+| `approve --out <dir> [--allow-qa-fail]` | 记下确认的是哪一份 story + preset（指纹，由 `MapStage.hosts.fingerprint` 计算）。预览 QA 没过会拒绝，除非 `--allow-qa-fail` |
+| `final --out <dir> [--layers full\|map,hud]` | 1920×1080@30fps，crf18。没确认、或确认之后 story / preset 又改过，直接拒绝，要求重出预览 |
 | `status --out <dir>` | 看当前走到哪一步 |
 
-`--layers map,hud` 用 ffmpeg 把地图层和 HUD 层叠合。`node runtime/verify-render.mjs http://127.0.0.1:8770` 校验这些闸门。
+`--base` 默认 `http://127.0.0.1:8770`；`--layers map,hud` 用 ffmpeg 把地图层和 HUD 层叠合。`node runtime/verify-render.mjs http://127.0.0.1:8770` 校验这些闸门。
 
 ## Playwright 截帧
 
@@ -134,9 +134,10 @@ for (let f = from; f < to; f++) {
 
 ```bash
 node runtime/qa.mjs ../out/hexi            # --base 默认 http://127.0.0.1:8770
-node runtime/qa.mjs ../out/hexi --cut 28 --freeze 3 --void 0.005 --void-step 1
+node runtime/qa.mjs ../out/hexi --cut 28 --freeze 3 --void 0.005 --void-step 1 --void-tol 12 --void-color 255,0,255
 ```
 
+- 参数：位置参数 `<frames-dir>` 指向截帧目录；可选 `--base <url>`、`--cut <差值>`、`--freeze <连续帧数>`、`--void <比例>`、`--void-step <抽样步长>`、`--void-tol <色差容差>`、`--void-color <r,g,b>`、`--no-void`、`--no-compliance`。
 - 导出：`<dir>/qa/` 下 `caption`（第一张字卡中间帧）、`nocaption`（分层截时是同一帧的纯地图层，否则取字卡最少的一帧）、`peak`（同屏字卡最多）、`handoff`（第一次镜头运动的中点）和 `report.json`。
 - 露底不靠颜色猜：宿主页把底色层改成品红，逐帧数纯品红（和画布透明、地平线以上）的占比。底图本身是米色 / 沙色，和底色太近，按色匹配会大面积误报。
 - 合规是对**每一帧**调 `stage.check(t)`，不只是 `compliance.full` 的逐秒自检。
@@ -154,7 +155,7 @@ node runtime/qa.mjs ../out/hexi --cut 28 --freeze 3 --void 0.005 --void-step 1
 
 - 大底图 inset 单张约 680 MB，和渲染并行跑多进程会 OOM，这时 `-j 1`。
 - 瓦片下载必须带超时，否则卡住 15 分钟。
-- Chrome 多进程截帧注意内存；城池 custom layer 只在需要时 `triggerRepaint`。
+- Chrome 多进程截帧注意内存；城池默认使用原生 `fill-extrusion`，避免重型 3D custom layer。
 
 ## 调参台不是宿主
 

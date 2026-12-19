@@ -38,22 +38,22 @@
 
 ## 阶段
 
-### P0 · 规划 + 官网 + skill 重写（本次）
+### P0 · 规划 + 官网 + skill 重写
 
 - [x] 长征 / 四渡赤水 / MAPSTAGE 教程地图经验总结
-- [x] 新官网：首页、文档壳、8 个活示例、示例库
-- [x] 文档：介绍、快速上手、安装、Look、Story 草案、镜头、合规、宿主、API、经验、路线图
+- [x] 新官网：首页、文档壳、示例库
+- [x] 文档：介绍、快速上手、安装、Look、Story、镜头、合规、宿主、API、经验、路线图
 - [x] `SKILL.md` 重写为路由式（三层 + 硬规则 + 引用）
 - [x] 删除旧货架页（home / browse / fx / edit / install / pricing / legal / showcase、catalog）
 - [x] Pages 部署改为 `site/` 为根、`tuner/` 进 `/studio/`、`references/` 随站发布
 
 ### P0.5 · 改名与同步
 
-- [x] 目录 `china-antique-maplibre/` → `mapstage/`；部署工作流、`AGENTS.md`、校验脚本路径同步
-- [~] v3 preset 与 schema 已升（结构沿用调参台的 `maplibre` 键，schema 兼容 `mapstage` 键）；Mapterhorn 默认 DEM、OpenFreeMap 矢量水系已在 tuner 中
+- [x] 目录 `china-antique-maplibre/` → `mapstage/`；校验脚本与 `AGENTS.md` 路径同步
+- [x] v3 preset 与 schema 对齐（`mapstage` 主键 + `maplibre` 兼容读、`presets/antique-default.json` 单一真相、`DEFAULT_PARAMS` 同步；AWS Terrarium 默认 DEM + 可选 Mapterhorn、OpenFreeMap 矢量水系）
 - [x] 默认 preset `vignetteStrength` 改 0（合规）
-- [ ] skill 同时装到 `~/.claude/skills`、`~/.grok/skills`、`~/.codex/skills`
-- [ ] 公开仓库同步（只推发布副本，不推私有内容）
+- [x] skill 同时装到 `~/.claude/skills`、`~/.grok/skills`、`~/.codex/skills`（`node mapstage/install-skill.mjs` 精简清单镜像同步）
+- [x] 公开仓库同步（Natural Earth 中国轮廓解除许可阻塞，本地 `node mapstage/site/build.mjs` + 许可闸门）
 
 ### P1 · Story 运行时
 
@@ -62,30 +62,34 @@
 - [x] 路线角色画法（primary / reaction / background / residual / callout）
 - [x] 字卡 `cards[]`：place / name / stamp / pair / table / photo / telegram / doc（八种都有专门版式；table 逐格点亮、telegram 逐字出现，均只取决于 t）
 - [x] `schemas/story.schema.json` + Node 单测
-- [x] 把 MapStageKit 的原型能力迁进来，示例改用正式运行时
-
-验收：用 story.json 重做「河西走廊 · 武威 → 敦煌」，与 MAPSTAGE 教程成片对比；同屏上限违规时拒绝渲染。
+- [x] 退役 `MapStageKit`（`stage-kit.js`），首页 Hero 与全部示例迁到正式 `MapStage` 运行时
 
 ### P2 · 舞台：宿主适配与 QA
 
 - [x] Playwright 截帧器：分层、断点续拍、`--i0/--i1` 局部重拍、GPU 光栅化关闭（`runtime/shoot.mjs` + `site/host.html`，验收 `runtime/verify-shoot.mjs`）
-- [x] Remotion 组件模板（`templates/remotion/MapStageScene.tsx`，iframe + postMessage，实测与截帧同帧）；HyperFrames 实测不接活地图（`live_map_detected`、黑底），改走烘焙视频合成（`templates/hyperframes/index.html`，见 hosts.md）
+- [x] Remotion 组件模板（`templates/remotion/MapStageScene.tsx`，iframe + postMessage，实测与截帧同帧）；HyperFrames 实测不接活地图（`live_map_detected`、黑底），改走烘焙视频合成（`templates/hyperframes/index.html`，见 [hosts.md](hosts.md)）
 - [x] QA：硬切 / 冻帧 / 露底检测、合规逐帧自检、四类导出帧（`runtime/qa.mjs`，验收 `runtime/verify-qa.mjs`）
-- [x] 960 预览 → 1080 终版的两段流程（`runtime/render.mjs`，闸门验收 `runtime/verify-render.mjs`），已写进 map-history-episode skill 的 render-chain.md
+- [x] 960 预览 → 1080 终版的两段流程（`runtime/render.mjs`，闸门验收 `runtime/verify-render.mjs`）
 
-## 下一步（2026-10-22 规划）
+### 工程化重构（Phase 0–4，已完成）
 
-顺序：收口 → P1 验收 → P3。每项一个分支一个 PR；CI 只在本地跑（见 `AGENTS.md`）。
+- [x] **Phase 0（P0 修复与单测加固）**：修补引擎 / Studio / 官网 / CLI / MapLibre patch TEXTURE4 顺序等 P0 缺陷，新增 `mapstage-hosts`、`vector-paint`、`qa`、`shoot`、`render`、`site`、`serve`、`build` 单测并统一纳入 `verify.mjs`
+- [x] **Phase 1（死代码与冗余资产清理）**：清理 `terrain-island.js` / `region-isolate.js` / `han-city-3d.js` 死代码、12 MB 废弃地理/视频资产、旧 `hexi-map-shot.html` / `vector-layers.html` / `stage-kit.js` 与 19 个一次性诊断脚本；首页 Hero 迁至 `MapStage.mount`
+- [x] **Phase 2（架构解耦与模块化）**：抽出纯模块 `mapstage-look.js` 切断 Story → Studio 反向依赖；拆分 `tuner-app.js` 为 `tuner-isolate.js` + `tuner-map.js` + 精简 `tuner-app.js`；抽共用 `tokens.css` 与单源 `MapStage.hosts.fingerprint`；重写精简 `patch-maplibre-terrain-clip.mjs` + 幂等单测
+- [x] **Phase 3（构建/安装/脚本/示例收口）**：收紧 `site/build.mjs` 与 `install-skill.mjs` 产物清单；加固全部 `runtime/verify-*.mjs` 浏览器清理与 `mapstage-studio-v1` 键；抽出 `tuner/scripts/lib/geo.mjs` 并修复 `zangnan` 首次重建崩溃；修复示例 `fitCamera` / XSS / 7 级地名 CSS
+- [x] **Phase 4（Schema 与文档同步）**：`map-preset.schema.json` 用 `$defs` 去重、`story.schema.json` 与代码对齐；同步 `SKILL.md` / `references/*.md` / `AGENTS.md` / `README*` / `DATA-PROVENANCE.md` 并为 `verify.mjs` 加上 Markdown 相对链接完整性校验
 
-### 收口
+## 下一步
 
-1. [x] `runtime/` 浏览器校验脚本全量跑一遍，修掉过时脚本（已知 `verify-gansu-zhangye` 在 island 模式下仍断言遮罩可见；`verify-vector-overlay` 约 7.5 分钟，压时长或标成慢测试）；顺带清理 `tuner/_preview/` 下引用已删页面的脚本。目标：有一套可信的本地校验。（#21 已完成；2026-10-24 复跑 `verify-vector-layers` 通过，`verify-qilian-terrain` 修掉异步读值后通过）
-2. [~] 合规与许可复核：按 [compliance.md](compliance.md) 核 #17 换上的边界（Natural Earth 10m 中国视角 + geojson.cn 图集补充），完成 `region-isolate-data.js` 的再分发许可复核（`DATA-PROVENANCE.md`）。2026-10-23 已复核：画面规则符合；十段线已在全图镜头渲染（#23）；geojson.cn 许可不明、审图号待定（见 compliance.md「边界数据复核」），数据暂不可公开分发。2026-10-24 定：先不上线，等要上线时再做公开版（建议只用 Natural Earth 轮廓）。 **2026-10-25：中国轮廓已改为只用 Natural Earth，geojson.cn 阻塞解除；剩审图号判断和公开仓库历史处理。**
-3. [~] 发布方式：2026-10-24 定为本地构建（`node mapstage/site/build.mjs`，见 AGENTS.md「发布」），私有仓库的 Pages 工作流已删除（私有仓库本来就没有 Pages，官网在公开仓库）。实际上线仍卡在第 2 项的数据许可和公开仓库推送授权。原记录：Pages 自 2026-09 起未能部署（Actions 额度不可用），官网停在旧版。二选一：恢复 Actions 额度，或本地构建后推 `gh-pages` 分支（先实测是否同样依赖 Actions）。
-4. [~] P0.5 余项：skill 装到三处 ✔（2026-10-24，`node mapstage/install-skill.mjs` 镜像同步，见 AGENTS.md）；公开仓库同步仍卡在第 2 项的数据许可。
-5. [~] 零碎：`patch-zangnan-region.py` 已删（只是一行 print 的空壳，藏南由 `patch-china-boundaries.mjs` 处理）；本地备份分支 `backup/p05-wip-all` 已删（内容已全部在 master）；**#18 的拆出性能待用户亲手复测**，可与 P1 并行。
+顺序：P1 验收 → P3 → Play 演进。每项一个分支一个 PR；CI 只在本地跑（见 `AGENTS.md`）。
 
-收口小结（2026-10-24）：能在私有仓库里做完的都已完成；剩下的公开上线一组（第 2、3、4 项后半）统一卡在 geojson.cn 许可，按决定延后。
+### 收口记录
+
+1. [x] `runtime/` 浏览器校验脚本清理并加固（过时/一次性脚本已删，保留脚本统一 `try/finally` 与 `repoOutDir()`）。
+2. [~] 合规与许可复核：中国轮廓已改为只用 Natural Earth（2026-10-25），geojson.cn 阻塞解除；剩审图号按发布场景判断与公开仓库历史处理。见 [compliance.md](compliance.md)。
+3. [x] 发布方式：本地构建（`node mapstage/site/build.mjs` + 许可闸门，见 `AGENTS.md`「发布」）；推公开仓库仍需用户逐次明确同意。
+4. [x] P0.5 余项：`node mapstage/install-skill.mjs` 精简同步三处，单测已纳入 `verify.mjs`。
+5. [~] **#18 的拆出性能待用户亲手复测**，可与 P1 验收并行。
 
 ### P1 验收
 
@@ -96,9 +100,9 @@
 - [ ] 三维窗协议：叠暗过渡、雾色一致、机位规划兜底
 - [ ] 会师、包围、切尾等战役模板
 - [ ] 季节皮肤（海拔 / 坡度 / 水体烘焙 + 日期关键帧）
-- [ ] 拆出侧壁台阶与竖刺（来自地形网格单元）：只在海岸附近加密网格（要改 patch 过的 MapLibre 网格生成和 `verify.mjs` 的 128 约束），或接受现状。待定。
+- [ ] 拆出侧壁台阶与竖刺（来自地形网格单元）：只在海岸附近加密网格或接受现状。待定。
 
-### Play · 游戏地图（2026-10-24 新增）
+### Play · 游戏地图
 
 重点是地图接口，游戏只是示例。文档见 [play.md](play.md)。
 
@@ -114,11 +118,8 @@
 
 ## 遗留清理（已完成）
 
-- [x] 调参台 `tuner-app.js` 的 `applyCatalogDeepLink` 仍去取已删除的 `catalog.json`（404 后 no-op，但 `?family=` 深链会跳过 localStorage 恢复）
-- [x] `references/maplibre-official-gap.md`、`maplibre-optimization-and-enablement.md` 里指向已删页面的链接
-- [x] `index.html`（调参台）引用不存在的 `_ref_handdrawn_preview.jpg`
-
-未完成的三项（`_preview/`、许可复核、runtime 全量）已并入上面「收口」。
+- [x] 调参台旧 `catalog.json` 深链与不存在的 `_ref_handdrawn_preview.jpg` 已清理
+- [x] 退役并删除过时孤立文档（原 `maplibre-official-gap` / `maplibre-optimization-and-enablement`）
 
 ## 怎么提需求
 

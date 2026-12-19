@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
@@ -230,6 +230,7 @@ if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
     }
   }
   const preset = parsed['presets/antique-default.json'];
+  const presetSchema = parsed['../schemas/map-preset.schema.json'];
   if (preset) {
     const { DEFAULT_PARAMS } = require(join(root, 'assets', 'tuner-params.js'));
     if (preset.version !== 3 || DEFAULT_PARAMS.version !== 3) {
@@ -240,9 +241,29 @@ if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
       console.error('FAIL presets/antique-default.json and DEFAULT_PARAMS must have css.vignetteStrength === 0');
       jsonOk = false;
     }
+    if (presetSchema && Array.isArray(presetSchema.required)) {
+      const missingReq = presetSchema.required.filter((k) => !(k in preset));
+      if (missingReq.length) {
+        console.error('FAIL presets/antique-default.json missing schema required keys: ' + JSON.stringify(missingReq));
+        jsonOk = false;
+      }
+      if (!preset.mapstage || typeof preset.mapstage !== 'object') {
+        console.error('FAIL presets/antique-default.json missing mapstage object');
+        jsonOk = false;
+      } else {
+        const lookDef = (presetSchema.$defs && presetSchema.$defs.lookConfig) || (presetSchema.properties && presetSchema.properties.mapstage);
+        if (lookDef && Array.isArray(lookDef.required)) {
+          const missingLook = lookDef.required.filter((k) => !(k in preset.mapstage));
+          if (missingLook.length) {
+            console.error('FAIL presets/antique-default.json mapstage missing required keys: ' + JSON.stringify(missingLook));
+            jsonOk = false;
+          }
+        }
+      }
+    }
   }
   if (jsonOk) {
-    console.log('OK  ' + jsonFiles.length + ' JSON files valid; presets/antique-default.json matches DEFAULT_PARAMS (v3)');
+    console.log('OK  ' + jsonFiles.length + ' JSON files valid; presets/antique-default.json matches DEFAULT_PARAMS & schema (v3)');
   } else {
     ok = false;
   }
@@ -355,6 +376,48 @@ for (const rel of tunerAndRuntimeTests) {
     runUnitTest('site/' + rel, join(site, rel));
   }
   console.log('OK  site/ files, example pages, docs sources');
+}
+
+// Markdown relative-link integrity guard: SKILL.md + references/*.md
+{
+  const pkg = join(root, '..');
+  const refsDir = join(pkg, 'references');
+  const mdFiles = [
+    join(pkg, 'SKILL.md'),
+    ...(existsSync(refsDir)
+      ? readdirSync(refsDir).filter((f) => f.endsWith('.md')).sort().map((f) => join(refsDir, f))
+      : []),
+  ].filter((p) => existsSync(p));
+  let linksChecked = 0;
+  let linksOk = true;
+  for (const abs of mdFiles) {
+    const relDoc = abs.slice(pkg.length + 1).replace(/\\/g, '/');
+    const stripped = readFileSync(abs, 'utf8')
+      .replace(/^(```|~~~)[\s\S]*?^\1[ \t]*$/gm, '')
+      .replace(/`[^`]*`/g, '');
+    for (const m of stripped.matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g)) {
+      const target = m[1];
+      if (/^(https?:|mailto:|tel:|data:|#|\?)/i.test(target) || /[<>]/.test(target)) continue;
+      let clean = target.split('#')[0].split('?')[0];
+      if (!clean) continue;
+      try { clean = decodeURIComponent(clean); } catch { /* keep raw */ }
+      linksChecked++;
+      let resolved;
+      if (clean.startsWith('/studio/')) resolved = join(pkg, 'tuner', clean.slice('/studio/'.length));
+      else if (clean.startsWith('/references/')) resolved = join(pkg, 'references', clean.slice('/references/'.length));
+      else if (clean.startsWith('/')) resolved = join(pkg, 'site', clean.slice(1));
+      else resolved = resolve(dirname(abs), clean);
+      if (!existsSync(resolved)) {
+        console.error('FAIL broken markdown link in ' + relDoc + ': ' + target);
+        linksOk = false;
+      }
+    }
+  }
+  if (linksOk) {
+    console.log('OK  ' + mdFiles.length + ' markdown docs (' + linksChecked + ' relative links valid)');
+  } else {
+    ok = false;
+  }
 }
 
 // Encoding guard: an editor round-trip (GBK / Latin-1) once turned CJK into

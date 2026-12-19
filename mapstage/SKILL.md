@@ -20,8 +20,9 @@ description: MapStage — 历史视频的叙事地图舞台（MapLibre GL JS 5.6
 - 路线行进、会师、包围、地名点亮、全国 / 区域定位等地图段。
 - 需要过国内视频平台审核的中国地图画面。
 - 需要按时间逐帧截取、可断点续拍的地图镜头。
+- **例外（Play）**：需要同款古卷地图的城池策略 / 互动演示页，可用 `MapStageBoard`（`tuner/assets/mapstage-board.js`），规则由使用者自写，见 [references/play.md](references/play.md)。
 
-不用于：交互式 Web 地图产品、导航测绘、与地图无关的视频特效。
+不用于：通用交互式 Web 地图产品、导航测绘、与地图无关的视频特效。
 
 ## 工作流（「/mapstage 做一段 X 从 A 到 B 的路线移动」）
 
@@ -33,7 +34,7 @@ description: MapStage — 历史视频的叙事地图舞台（MapLibre GL JS 5.6
 6. **低清预览**：960×540@10 给用户看节奏、构图；跑合规自检。**停在这里等用户确认。**
 7. **终版**：确认后 1920×1080@30，`precacheViewports` 后逐帧 `seek` + 截图；抽 1080 整帧检查细纹理。
 
-起步模板：`site/examples/route-march.html`（路线行进）、`seek-contract.html`（时间契约）、`camera-fit.html`（自动取景）。工具函数在 `site/assets/stage-kit.js`（`MapStageKit`，Story 运行时原型）。
+起步模板：`site/examples/story-hexi.html`（完整叙事）、`site/examples/route-march.html`（路线行进）、`site/examples/seek-contract.html`（时间契约）、`site/examples/camera-fit.html`（自动取景）、`site/examples/board-basic.html`（游戏地图）。正式运行时位于 `tuner/assets/mapstage-story.js`（`MapStage`）、`tuner/assets/mapstage-look.js`（`MapStageLook`）、`tuner/assets/mapstage-board.js`（`MapStageBoard`）。
 
 ## 硬规则
 
@@ -61,11 +62,11 @@ description: MapStage — 历史视频的叙事地图舞台（MapLibre GL JS 5.6
 - HyperFrames 不要直接跑活地图（实测黑底），把烘好的视频当 `<video>` 合成；Remotion 用 `templates/remotion/MapStageScene.tsx`。
 
 **地形与瓦片**（见 [look.md](references/look.md)）
-- raster-dem 源必须 `encoding: "terrarium"`（默认 Mapterhorn，备选 AWS Terrarium）。MapLibre ≥ 5 山影与地形共用一个 source id；`terrain.dualSource: true` 恢复两源。
+- raster-dem 源必须 `encoding: "terrarium"`（调参台 `map-tiles.config.js` 默认 AWS Terrarium，Mapterhorn 可选；Story 运行时默认 `DEM_PRESETS.mapterhorn`）。MapLibre ≥ 5 山影与地形共用一个 source id；`terrain.dualSource: true` 恢复两源。
 - `style.terrain` + `style.sky` 在 `new Map()` 时写入（`enableStyleTerrain`）。网格起伏要 zoom ≈ 10–12、pitch ≈ 70 才看得出。
 - 样式更新里不要无条件 `setTerrain`，只用 `setTerrainEx` / `terrainRise`；调参滑杆 `setTerrainEx(…, { budget: false })`。
 - 瓦片不打包，运行时只从配置的 URL 取；只用有权使用的源。私人源写 `tuner/map-tiles.config.local.js`（gitignored，不外传）。
-- 城池 custom layer 只在镜头移动或首次地形贴合时 `triggerRepaint`，优先 fill-extrusion。
+- 城池采用 MapLibre `fill-extrusion`（`tuner/assets/han-city-3d.js`），不依赖 Three.js。
 
 **区域拆出**（平面投影，见 [region-isolate.md](references/region-isolate.md)）
 - 拆出开启时把地形网格裁到轮廓（补丁版 MapLibre `tuner/vendor/`）：**一张网格**——内圈顶点 XY 吸附到裁剪 0.5 等值线；外圈顶点吸附到略短于 0.5 处并在 Z 上下沉（含拼接裙边），让混合三角形成为细竖墙；斜海岸轴向梯度为零时退到第一个 8 邻接交点；完全在外的底面丢弃。
@@ -77,14 +78,14 @@ description: MapStage — 历史视频的叙事地图舞台（MapLibre GL JS 5.6
 
 ## 参考
 
-- 入门：[overview](references/overview.md) · [quickstart](references/quickstart.md) · [install](references/install.md)
-- 规范：[look](references/look.md) · [story-spec](references/story-spec.md) · [camera](references/camera.md) · [compliance](references/compliance.md) · [hosts](references/hosts.md)
-- API：[api.md](references/api.md)（`AntiqueMapFx` / `AntiqueVectorPaint` / `REGION_ISOLATE` / `MapStageKit`）
+- 入门：[overview](references/overview.md) · [quickstart](references/quickstart.md) · [install](references/install.md) · [examples-guide](references/examples-guide.md)
+- 规范：[look](references/look.md) · [story-spec](references/story-spec.md) · [camera](references/camera.md) · [compliance](references/compliance.md) · [hosts](references/hosts.md) · [play](references/play.md)
+- API：[api](references/api.md) · [api-story](references/api-story.md) · [api-board](references/api-board.md) · [api-look](references/api-look.md)（`MapStage` / `MapStageLook` / `MapStage.hosts` / `MapStageBoard` / `MapStageVectorPaint` / `MapStageFx` / `REGION_ISOLATE`）
 - 参数与配置：[参数列表说明](references/参数列表说明.md) · [tested-config](references/tested-config.md) · [runtime-perf](references/runtime-perf.md) · [city-tier-schema](references/city-tier-schema.md) · [water-overlay](references/water-overlay.md) · [tuner-workflow](references/tuner-workflow.md)
 - 背景：[lessons-long-march](references/lessons-long-march.md)（规则从哪来）· [roadmap](references/roadmap.md)
-- Schema：[map-preset](schemas/map-preset.schema.json) · [sample-sites](schemas/sample-sites.schema.json)
-- 调参台源码：`tuner/index.html`（拆出 / 水系 / 城池 / 卫星）、`tuner/assets/tuner-vector.js`（配色：皮肤 / 海拔设色 / 等高线 / 图层颜色，已并入调参台；`vector-layers.html` 仅作 6.6 实验页保留）；样式 `tuner/assets/tuner.css`（token 与官网 `site.css` 一致），顶栏 / 分区导航 / 明暗 `tuner/assets/tuner-shell.js`，状态 `tuner/assets/tuner-app.js`，纯函数 `tuner-util.js` / `tuner-params.js`（`tuner-modules.test.mjs`）。
+- Schema：[map-preset](schemas/map-preset.schema.json) · [story](schemas/story.schema.json) · [sample-sites](schemas/sample-sites.schema.json)
+- 调参台源码：`tuner/index.html`；模块 `tuner/assets/tuner-app.js`（顶层协调）+ `tuner-isolate.js`（区域拆出 / 地形岛）+ `tuner-map.js`（地图 / 瓦片 / 镜头 / 投影）+ `tuner-vector.js`（配色面板 UI，复用纯函数模块 `mapstage-look.js`）+ `tuner-params.js` / `tuner-util.js`（参数与纯函数）+ `tuner-shell.js`（顶栏 / 分区导航 / 明暗）；样式共用设计 token `tuner/assets/tokens.css` + `tuner/assets/tuner.css`（旧 `vector-layers.html`、`hexi-map-shot.html` 已退役）。
 
 ## 校验
 
-在 `tuner/` 下 `node verify.mjs`，末尾应为 `verify ok`（必需文件、单测、UTF-8 / 内联脚本解析）。官网单测：`node site/assets/md.test.mjs`、`node site/assets/stage-kit.test.mjs`。浏览器冒烟：起 `site/serve.mjs` 后 `node runtime/site-thumbs.mjs http://127.0.0.1:8770`。
+在 `tuner/` 下 `node verify.mjs`，末尾应为 `verify ok`（必需文件、全部单测、JSON / Schema 校验、许可闸门、Markdown 链接校验、UTF-8 / 脚本语法检查）。浏览器冒烟：起 `site/serve.mjs` 后 `node runtime/site-thumbs.mjs http://127.0.0.1:8770`。
