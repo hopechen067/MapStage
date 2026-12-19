@@ -45,9 +45,14 @@
     MapStage.mount($('stage'), { story }).then((stage) => {
       window.stage = stage;
       // 图例：每个 tier 对应的地点名，读的是 story 本身
-      $('legend').innerHTML = story.sites.map((s) =>
-        '<span class="tier"><b>' + s.name + '</b> ' + s.tier + '</span>'
-      ).join('');
+      $('legend').replaceChildren(...story.sites.map((s) => {
+        const span = document.createElement('span');
+        span.className = 'tier';
+        const b = document.createElement('b');
+        b.textContent = s.name;
+        span.append(b, ' ' + s.tier);
+        return span;
+      }));
     });
   </script>
 </body>

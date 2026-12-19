@@ -658,4 +658,23 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
   }
 }
 
+// 7 级地点 tier 样式（capital / large / medium / small / pass / station / ordos）：各有独立字号与记号，且无 transition / animation
+{
+  const tiers = ['capital', 'large', 'medium', 'small', 'pass', 'station', 'ordos'];
+  assert.equal(typeof M.LABEL_CSS, 'string');
+  assert.ok(!/transition|animation/i.test(M.LABEL_CSS), 'LABEL_CSS must remain deterministic (no transition/animation)');
+  const sizes = new Set();
+  for (const tier of tiers) {
+    const labelRe = new RegExp(`\\.ms-label\\[data-tier=${tier}\\]\\{([^}]+)\\}`);
+    const m = labelRe.exec(M.LABEL_CSS);
+    assert.ok(m, 'LABEL_CSS defines label rule for tier: ' + tier);
+    const sz = /font-size:\s*([0-9.]+px)/.exec(m[1]);
+    assert.ok(sz, 'tier ' + tier + ' defines explicit font-size');
+    sizes.add(sz[1]);
+    const iconRe = new RegExp(`\\.ms-label\\[data-tier=${tier}\\] i\\{([^}]+)\\}`);
+    assert.ok(iconRe.test(M.LABEL_CSS), 'LABEL_CSS defines marker glyph rule for tier: ' + tier);
+  }
+  assert.equal(sizes.size, tiers.length, 'all 7 tiers use distinct font sizes');
+}
+
 console.log('mapstage-story.test ok');

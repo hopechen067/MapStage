@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { chromium } from './lib/pw.mjs';
+import { GL_ARGS, withBrowser } from './lib/pw.mjs';
+import { DEFAULT_TUNER_URL } from './lib/tuner-ui.mjs';
 
-const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-try {
-  const base = (process.argv[2] || 'http://127.0.0.1:8766').replace(/\/$/, '');
+const base = (process.argv[2] || DEFAULT_TUNER_URL).replace(/\/$/, '');
+
+await withBrowser({ headless: true, args: GL_ARGS }, async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(base + '/?t=' + Date.now(), {
     waitUntil: 'domcontentloaded',
     timeout: 60000,
@@ -38,6 +39,4 @@ try {
   });
   console.log(JSON.stringify(r));
   assert.ok(r.ex >= 1.6, 'close-up slider must not LOD-cap tuner bulge');
-} finally {
-  await browser.close();
-}
+});

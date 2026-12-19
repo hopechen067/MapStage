@@ -679,19 +679,43 @@
 
   // ── DOM / 地图 ───────────────────────────────────────────
   // 录制要求只取决于 t：所有样式一律不写 transition / animation
+  var LABEL_CSS =
+    '.ms-label{display:flex;align-items:center;gap:6px;font:600 15px/1 "Noto Serif SC",serif;color:#2b2118;' +
+    'text-shadow:0 0 3px #efe6d2,0 0 6px #efe6d2;white-space:nowrap;pointer-events:none}' +
+    '.ms-label i{width:8px;height:8px;border-radius:50%;background:#2b2118;box-shadow:0 0 0 2px #efe6d2;flex:none}' +
+    // 七级地点样式：都城 / 重镇 / 县城 / 小城 / 关隘 / 驿站 / 王庭，字号与记号各自可辨
+    '.ms-label[data-tier=capital]{font-size:20px;font-weight:900;letter-spacing:.06em}' +
+    '.ms-label[data-tier=capital] i{width:12px;height:12px;border-radius:2px;box-shadow:0 0 0 2px #efe6d2,0 0 0 3.5px #2b2118}' +
+    '.ms-label[data-tier=large]{font-size:17px;font-weight:700}' +
+    '.ms-label[data-tier=large] i{width:10px;height:10px;border-radius:50%}' +
+    '.ms-label[data-tier=medium]{font-size:15px;font-weight:600}' +
+    '.ms-label[data-tier=medium] i{width:8px;height:8px;border-radius:50%}' +
+    '.ms-label[data-tier=small]{font-size:13px;font-weight:500}' +
+    '.ms-label[data-tier=small] i{width:7px;height:7px;border-radius:50%;background:#efe6d2;border:2px solid #2b2118;box-sizing:border-box}' +
+    '.ms-label[data-tier=pass]{font-size:14px;font-weight:700}' +
+    '.ms-label[data-tier=pass] i{width:9px;height:9px;border-radius:1px;transform:rotate(45deg)}' +
+    '.ms-label[data-tier=station]{font-size:12px;font-weight:500}' +
+    '.ms-label[data-tier=station] i{width:6px;height:6px;border-radius:1px}' +
+    '.ms-label[data-tier=ordos]{font-size:16px;font-weight:700;font-style:italic}' +
+    '.ms-label[data-tier=ordos] i{width:0;height:0;border-radius:0;background:transparent;box-shadow:none;' +
+    'border-left:5.5px solid transparent;border-right:5.5px solid transparent;border-bottom:10px solid #2b2118;filter:drop-shadow(0 0 2px #efe6d2)}' +
+    '.ms-label[data-state=active]{color:#8f1d16}.ms-label[data-state=active] b{font-size:1.12em}' +
+    '.ms-label[data-state=active] i{background:#c0272d;width:12px;height:12px}' +
+    '.ms-label[data-tier=capital][data-state=active] i{box-shadow:0 0 0 2px #efe6d2,0 0 0 3.5px #c0272d}' +
+    '.ms-label[data-tier=small][data-state=active] i{background:#efe6d2;border-color:#c0272d;width:9px;height:9px}' +
+    '.ms-label[data-tier=ordos][data-state=active] i{width:0;height:0;background:transparent;border-bottom-color:#c0272d}' +
+    '.ms-label[data-state=dim]{color:#7d6f5d}.ms-label[data-state=dim] i{background:#9a8b76}' +
+    '.ms-label[data-tier=capital][data-state=dim] i{box-shadow:0 0 0 2px #efe6d2,0 0 0 3.5px #9a8b76}' +
+    '.ms-label[data-tier=small][data-state=dim] i{background:#efe6d2;border-color:#9a8b76}' +
+    '.ms-label[data-tier=ordos][data-state=dim] i{background:transparent;border-bottom-color:#9a8b76}' +
+    '.ms-label[data-approx] b::after{content:"（约）";font-weight:400;font-size:.8em}' +
+    '.ms-label[data-side=left]{flex-direction:row-reverse}';
+
   var CSS =
     '.ms-root{overflow:hidden;--ms-u:1px}' +
     '.ms-map{position:absolute;inset:0}' +
     '.ms-cards{position:absolute;inset:0;pointer-events:none;z-index:5;font-family:"Noto Serif SC",serif}' +
-    '.ms-label{display:flex;align-items:center;gap:6px;font:600 15px/1 "Noto Serif SC",serif;color:#2b2118;' +
-    'text-shadow:0 0 3px #efe6d2,0 0 6px #efe6d2;white-space:nowrap;pointer-events:none}' +
-    '.ms-label i{width:9px;height:9px;border-radius:50%;background:#2b2118;box-shadow:0 0 0 2px #efe6d2;flex:none}' +
-    '.ms-label[data-tier=capital]{font-size:18px}.ms-label[data-tier=capital] i{width:11px;height:11px;border-radius:2px}' +
-    '.ms-label[data-tier=pass] i{border-radius:2px;transform:rotate(45deg)}' +
-    '.ms-label[data-state=active]{color:#8f1d16;font-size:1.12em}.ms-label[data-state=active] i{background:#c0272d;width:12px;height:12px}' +
-    '.ms-label[data-state=dim]{color:#7d6f5d}.ms-label[data-state=dim] i{background:#9a8b76}' +
-    '.ms-label[data-approx] b::after{content:"（约）";font-weight:400;font-size:.8em}' +
-    '.ms-label[data-side=left]{flex-direction:row-reverse}' +
+    LABEL_CSS +
     '.ms-head{width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:16px solid currentColor;filter:drop-shadow(0 0 2px #efe6d2)}' +
     '.ms-head[data-role=reaction]{border-left-width:6px;border-right-width:6px;border-bottom-width:12px}' +
     // 字卡：不透明底，压缩后不糊
@@ -1424,6 +1448,7 @@
     LIMITS: LIMITS,
     SIDE_COLORS: SIDE_COLORS,
     SAFE_AREA: SAFE_AREA,
+    LABEL_CSS: LABEL_CSS,
     TEN_DASH_INK: TEN_DASH_INK,
     TEN_DASH_LIGHT: TEN_DASH_LIGHT,
     luminance: luminance,

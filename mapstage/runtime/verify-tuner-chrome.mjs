@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { loadPlaywright } from './lib/pw.mjs';
+import { GL_ARGS, loadPlaywright, repoOutDir } from './lib/pw.mjs';
 import { readPageCss, readPageSource } from './lib/tuner-source.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -114,7 +114,7 @@ console.log(JSON.stringify({ paper: lightTokens['--paper'], seal: lightTokens['-
 const base = (process.argv[2] || '').replace(/\/$/, '');
 if (!base) process.exit(0);
 
-const shotDir = process.env.CHROME_SHOT_DIR || join(repo, '..', 'out', 'fx-verify');
+const shotDir = process.env.CHROME_SHOT_DIR || repoOutDir('fx-verify');
 mkdirSync(shotDir, { recursive: true });
 
 let chromium;
@@ -144,7 +144,7 @@ async function openPage(browser, viewport, colorScheme) {
   return { ctx, page, errors };
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: GL_ARGS });
 try {
   // ---- desktop ------------------------------------------------------------------
   const { ctx, page, errors } = await openPage(browser, { width: 1440, height: 900 }, 'light');

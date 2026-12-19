@@ -2,24 +2,21 @@
  * Live verify Studio against the runtime-perf plan.
  * Requires Playwright (not a repo dep). Example:
  *   set PLAYWRIGHT_BROWSERS_PATH=0
- *   node runtime/verify-fx.mjs http://127.0.0.1:8766
+ *   node runtime/verify-fx.mjs http://127.0.0.1:8765
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { loadPlaywright } from './lib/pw.mjs';
-import { openTunerPanel } from './lib/tuner-ui.mjs';
+import { GL_ARGS, loadPlaywright, repoOutDir } from './lib/pw.mjs';
+import { DEFAULT_TUNER_URL, openTunerPanel } from './lib/tuner-ui.mjs';
 
-const root = dirname(fileURLToPath(import.meta.url));
-const repo = join(root, '..');
-const outDir = join(repo, '..', 'out', 'fx-verify');
-const base = process.argv[2] || 'http://127.0.0.1:8766';
+const outDir = repoOutDir('fx-verify');
+const base = (process.argv[2] || DEFAULT_TUNER_URL).replace(/\/$/, '');
 
 mkdirSync(outDir, { recursive: true });
 
 const { chromium } = loadPlaywright();
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: GL_ARGS });
 const report = { base, shots: [], checks: [] };
 
 function log(name, extra) {

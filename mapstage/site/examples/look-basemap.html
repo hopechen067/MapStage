@@ -72,7 +72,7 @@
       b.onclick = () => show(s.id);
       $('basemaps').appendChild(b);
     });
-    $('t').oninput = () => { $('tv').textContent = Number($('t').value).toFixed(1) + ' s'; if (stage) stage.seek(Number($('t').value)); };
+    $('t').oninput = () => { $('tv').textContent = Number($('t').value).toFixed(1) + ' s'; if (stage) stage.render(Number($('t').value)); };
     show(q.get('basemap') || 'nightlights');
   </script>
 </body>

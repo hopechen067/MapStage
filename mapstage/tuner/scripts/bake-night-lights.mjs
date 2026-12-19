@@ -8,14 +8,19 @@
  * 中国四个文件含全部村镇（约 88 万点，多数无人口数，按地物码给默认权重）；
  * 周边国家只有 cities500（人口 ≥ 500），亮度会偏稀。
  *
- * 做法：居民点按「人口^0.8」累加到 z6 墨卡托网格，按聚落规模分档做高斯扩散（城市成片、
+ * 做法：居民点按「人口^1.15」（LIGHT_EXP，可用环境变量覆盖）累加到 z6 墨卡托网格，按聚落规模分档做高斯扩散（城市成片、
  * 村庄成点），再叠两层大半径光晕；对数压亮后写成带透明度的调色板 PNG（1 字节 / 像素）。
- * 透明处露出底下的海拔设色与山影。输出范围见 BOUNDS，tuner 的 nightLights 配置要一致。
+ * 透明处露出底下的海拔设色与山影。输出范围复用 mapstage-look.js 的 NIGHT_LIGHT_BOUNDS，
+ * 与 map-tiles.config.js 的 nightLights.bounds 保持一致。
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+
+const require = createRequire(import.meta.url);
+const { NIGHT_LIGHT_BOUNDS } = require('../assets/mapstage-look.js');
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = process.argv[2];
@@ -25,8 +30,8 @@ if (!srcDir) {
   process.exit(1);
 }
 
-// [西, 南, 东, 北]：中国全境（含南海诸岛）及周边，边缘渐隐避免硬边
-const BOUNDS = [60, -2, 150, 56];
+// [西, 南, 东, 北]：与 mapstage-look.js / map-tiles.config.js 保持一致（[60, -2, 150, 56]）
+const BOUNDS = NIGHT_LIGHT_BOUNDS.slice();
 const ZOOM = 6;
 const WORLD = 256 * 2 ** ZOOM;
 
@@ -53,6 +58,39 @@ const LIGHT_EXP = +(process.env.LIGHT_EXP || 1.15);
 const SIGMAS = [0.6, 1.2, 2.4, 4.8, 9.6]; // px，聚落扩散分档
 const buckets = SIGMAS.map(() => []);
 
+// ---- 高斯模糊（可分离，边界截断） ----
+function kernel(sigma) {
+  const r = Math.max(1, Math.ceil(sigma * 3));
+  const k = new Float32Array(2 * r + 1);
+  let s = 0;
+  for (let i = -r; i <= r; i++) s += k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma));
+  for (let i = 0; i < k.length; i++) k[i] /= s;
+  return { k, r };
+}
+
+function blur(src, w, h, sigma, tmp, dst) {
+  const { k, r } = kernel(sigma);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      const a = Math.max(-r, -x);
+      const b = Math.min(r, w - 1 - x);
+      for (let i = a; i <= b; i++) s += src[row + x + i] * k[i + r];
+      tmp[row + x] = s;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const a = Math.max(-r, -y);
+    const b = Math.min(r, h - 1 - y);
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let i = a; i <= b; i++) s += tmp[(y + i) * w + x] * k[i + r];
+      dst[y * w + x] = s;
+    }
+  }
+}
+
 function addPoint(lon, lat, pop, boost) {
   const x = lonToX(lon) - X0;
   const y = latToY(lat) - Y0;
@@ -75,8 +113,12 @@ function readGeonames(file, accept) {
     const f = line.split('\t');
     if (f.length < 15 || f[6] !== 'P' || SKIP.has(f[7])) continue;
     if (!accept(f[8])) continue;
-    const pop = +f[14] > 0 ? +f[14] : DEFAULT_POP[f[7]] || 600;
-    points.push(+f[5], +f[4], pop);
+    const lon = Number(f[5]);
+    const lat = Number(f[4]);
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    const rawPop = Number(f[14]);
+    const pop = Number.isFinite(rawPop) && rawPop > 0 ? rawPop : DEFAULT_POP[f[7]] || 600;
+    points.push(lon, lat, pop);
     n++;
   }
   return n;
@@ -100,27 +142,8 @@ for (let i = 0; i < points.length; i += 3) {
   const y = Math.floor((latToY(points[i + 1]) - Y0) / D);
   if (x >= 0 && y >= 0 && x < IW && y < IH) infl[y * IW + x] += pop;
 }
-{
-  const { k, r } = (function (sigma) {
-    const rr = Math.ceil(sigma * 3);
-    const kk = new Float32Array(2 * rr + 1);
-    let sum = 0;
-    for (let i = -rr; i <= rr; i++) sum += kk[i + rr] = Math.exp(-(i * i) / (2 * sigma * sigma));
-    for (let i = 0; i < kk.length; i++) kk[i] /= sum;
-    return { k: kk, r: rr };
-  })(+(process.env.SUBURB_SIGMA || 3));
-  const t = new Float32Array(IW * IH);
-  for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) {
-    let s = 0;
-    for (let i = -r; i <= r; i++) { const xx = x + i; if (xx >= 0 && xx < IW) s += infl[y * IW + xx] * k[i + r]; }
-    t[y * IW + x] = s;
-  }
-  for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) {
-    let s = 0;
-    for (let i = -r; i <= r; i++) { const yy = y + i; if (yy >= 0 && yy < IH) s += t[yy * IW + x] * k[i + r]; }
-    infl[y * IW + x] = s;
-  }
-}
+blur(infl, IW, IH, +(process.env.SUBURB_SIGMA || 3), new Float32Array(IW * IH), infl);
+
 const inflSorted = Array.from(infl).filter((v) => v > 0).sort((a, b) => a - b);
 const inflRef = inflSorted[Math.floor(inflSorted.length * 0.995)] || 1;
 const SUBURB_GAIN = +(process.env.SUBURB_GAIN || 15);
@@ -135,38 +158,6 @@ for (let i = 0; i < points.length; i += 3) {
     if (x >= 0 && y >= 0 && x < IW && y < IH) boost = 1 + SUBURB_GAIN * Math.min(1, infl[y * IW + x] / inflRef);
   }
   addPoint(lon, lat, pop, boost);
-}
-
-// ---- 高斯模糊（可分离，边界截断） ----
-function kernel(sigma) {
-  const r = Math.max(1, Math.ceil(sigma * 3));
-  const k = new Float32Array(2 * r + 1);
-  let s = 0;
-  for (let i = -r; i <= r; i++) s += k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma));
-  for (let i = 0; i < k.length; i++) k[i] /= s;
-  return { k, r };
-}
-function blur(src, sigma, tmp, dst) {
-  const { k, r } = kernel(sigma);
-  for (let y = 0; y < H; y++) {
-    const row = y * W;
-    for (let x = 0; x < W; x++) {
-      let s = 0;
-      const a = Math.max(-r, -x);
-      const b = Math.min(r, W - 1 - x);
-      for (let i = a; i <= b; i++) s += src[row + x + i] * k[i + r];
-      tmp[row + x] = s;
-    }
-  }
-  for (let y = 0; y < H; y++) {
-    const a = Math.max(-r, -y);
-    const b = Math.min(r, H - 1 - y);
-    for (let x = 0; x < W; x++) {
-      let s = 0;
-      for (let i = a; i <= b; i++) s += tmp[(y + i) * W + x] * k[i + r];
-      dst[y * W + x] = s;
-    }
-  }
 }
 
 const N = W * H;
@@ -193,14 +184,14 @@ SIGMAS.forEach((sigma, bi) => {
       if (xx >= 0 && yy >= 0 && xx < W && yy < H) work[yy * W + xx] += m * wt;
     }
   }
-  blur(work, sigma, tmp, out);
+  blur(work, W, H, sigma, tmp, out);
   for (let i = 0; i < N; i++) acc[i] += out[i];
   console.log('bucket σ=' + sigma, pts.length / 3);
 });
 
 // 光晕：近处溢光 + 远处天光
-blur(acc, 6, tmp, work);
-blur(acc, 18, tmp, out);
+blur(acc, W, H, 6, tmp, work);
+blur(acc, W, H, 18, tmp, out);
 for (let i = 0; i < N; i++) acc[i] += 0.5 * work[i] + 0.35 * out[i];
 
 // ---- 压亮：以亮像素的高分位为参考做对数映射 ----
@@ -281,5 +272,6 @@ const png = Buffer.concat([
   chunk('IDAT', deflateSync(raw, { level: 9 })),
   chunk('IEND', Buffer.alloc(0)),
 ]);
+mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, png);
 console.log('wrote', outPath, (png.length / 1024 / 1024).toFixed(2) + ' MB', 'bounds', JSON.stringify(BOUNDS));

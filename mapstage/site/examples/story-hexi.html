@@ -47,13 +47,17 @@
 
     async function boot() {
       const jsonUrl = new URL('./story-hexi.json', location.href);
-      const story = await (await fetch(jsonUrl)).json();
+      const storyRes = await fetch(jsonUrl);
+      if (!storyRes.ok) throw new Error('载入 story 失败：HTTP ' + storyRes.status);
+      const story = await storyRes.json();
       // preset 路径写在 json 里，相对 json 本身解析
-      const preset = await (await fetch(new URL(story.preset, jsonUrl))).json();
+      const presetRes = await fetch(new URL(story.preset, jsonUrl));
+      if (!presetRes.ok) throw new Error('载入 preset 失败：HTTP ' + presetRes.status);
+      const preset = await presetRes.json();
       stage = await MapStage.mount($('stage'), { preset, story, preserve: true });
       window.stage = stage;   // 控制台里可以试：stage.check(8)
       $('t').max = stage.duration;
-      show(0);
+      show(8);   // 先停在 8s 活动帧，打开即可看到路线推进与地名高亮
     }
 
     function show(t) {

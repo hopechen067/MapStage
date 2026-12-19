@@ -9,14 +9,15 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, GL_ARGS } from './lib/pw.mjs';
+import { chromium, GL_ARGS, repoOutDir } from './lib/pw.mjs';
+import { DEFAULT_SITE_URL } from './lib/tuner-ui.mjs';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..');
-const base = (process.argv[2] || 'http://127.0.0.1:8770').replace(/\/$/, '');
+const base = (process.argv[2] || DEFAULT_SITE_URL).replace(/\/$/, '');
 const thumbs = join(pkg, 'site', 'examples', 'thumbs');
-const shots = join(pkg, '..', 'out', 'site');
+const shots = repoOutDir('site');
 mkdirSync(thumbs, { recursive: true });
 mkdirSync(shots, { recursive: true });
 
@@ -38,7 +39,7 @@ const PREP = {
   'play-sanguo': async (p) => p.waitForFunction(() => !document.getElementById('hud').textContent.includes('载入'), null, { timeout: 60000 }),
 };
 // 示例页必须挂出 window.stage 或 window.board（文档承诺「控制台里可以直接试」）
-const NO_HANDLE = new Set(['look-basic', 'terrain', 'look-layers', 'globe', 'compliance', 'route-slice', 'camera-fit', 'validate']);
+const NO_HANDLE = new Set(['look-basic', 'terrain', 'look-layers', 'globe', 'compliance', 'route-slice']);
 const only = process.argv[3] ? new Set(process.argv[3].split(',')) : null;
 
 const browser = await chromium.launch({ headless: true, args: GL_ARGS });

@@ -64,7 +64,12 @@
         $('read').textContent = t.toFixed(1) + ' s';
         // labelStates 是纯函数，和 render 里切 data-state 用的是同一份结果
         const st = MapStage.labelStates(story, t);
-        $('states').innerHTML = story.sites.map((s) => '<span class="' + st[s.id] + '">' + s.name + ' ' + st[s.id] + '</span>').join('');
+        $('states').replaceChildren(...story.sites.map((s) => {
+          const span = document.createElement('span');
+          span.className = st[s.id];
+          span.textContent = s.name + ' ' + st[s.id];
+          return span;
+        }));
       };
       $('t').oninput = () => show(Number($('t').value));
 

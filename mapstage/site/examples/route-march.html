@@ -42,7 +42,7 @@
         { id: 'hexi', side: 'red', role: 'primary', via: ['wuwei', 'zhangye', 'jiuquan', 'dunhuang'],
           curve: 'none', draw: [1, 11], hold: 12, ghost: true },
       ],
-      // fit 按平面算机位、不计俯仰，整条路线入画时用 0° 俯角最稳
+      // fit 按安全区自动算机位（计入俯仰与朝向）；本例用 pitch: 0 正射看清路线推进
       shots: [{ t: 0, fit: 'route:hexi', pitch: 0 }],
     };
 

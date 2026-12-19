@@ -79,7 +79,7 @@
     // ── 镜头 ──
     { id: 'camera-fit', group: 'camera', title: '按地点自动取景',
       blurb: '勾选几个地点，按安全区（SAFE_AREA，上下留给字幕和字卡）反算机位；不用手写 center / zoom。',
-      api: ['MapStage.safePadding', 'MapStage.bbox', 'MapStage.SAFE_AREA'], spec: 'camera#fit' },
+      api: ['MapStage.fitCamera', 'MapStage.safePadding', 'MapStage.SAFE_AREA'], spec: 'camera#fit' },
     { id: 'camera-route', group: 'camera', title: '按路线取景与 maxSpan',
       blurb: 'fit: "route:<id>" 框住整条路线；maxSpan 给画面横向跨度设上限（km），超出时宁可裁掉两端也不再拉远。',
       api: ['story.shots'], spec: 'story#shots', thumb: 9 },

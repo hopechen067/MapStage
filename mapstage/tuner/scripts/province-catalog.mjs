@@ -2,18 +2,9 @@
  * Provincial isolate catalog (OSM admin polygons, ODbL).
  * Narrative silhouettes — not official boundaries.
  *
- * 34 provincial-level units + optional city extras (zhangye).
+ * 34 provincial-level units (groups match tuner-isolate.js GROUP_ORDER)
+ * + curated city extras (zhangye).
  */
-export const PROVINCE_GROUPS = [
-  { id: 'north', label: '华北' },
-  { id: 'northeast', label: '东北' },
-  { id: 'east', label: '华东' },
-  { id: 'central', label: '中南' },
-  { id: 'southwest', label: '西南' },
-  { id: 'northwest', label: '西北' },
-  { id: 'special', label: '港澳台' },
-];
-
 const LARGE = {
   minRingArea: 0.01,
   targetMin: 280,
@@ -110,7 +101,5 @@ export const OSM_CITIES = [
     epsCandidates: [0.006, 0.01, 0.016, 0.024, 0.035],
   },
 ];
-
-export const OSM_REGIONS = OSM_PROVINCES.concat(OSM_CITIES);
 
 export const EXPECTED_PROVINCE_COUNT = 34;

@@ -65,8 +65,9 @@
     const SIDE_NAMES = { red: '红军', enemy: '国民党军 / 马家军', ally: '友军', neutral: '中立' };
     Object.keys(MapStage.SIDE_COLORS).forEach((side) => {
       const item = document.createElement('span');
-      item.innerHTML = '<i></i>' + SIDE_NAMES[side] + ' ' + side;
-      item.querySelector('i').style.background = MapStage.SIDE_COLORS[side];
+      const swatch = document.createElement('i');
+      swatch.style.background = MapStage.SIDE_COLORS[side];
+      item.append(swatch, (SIDE_NAMES[side] || side) + ' ' + side);
       $('legend').appendChild(item);
     });
 

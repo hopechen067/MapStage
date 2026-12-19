@@ -279,9 +279,12 @@ const tunerAndRuntimeTests = [
   'assets/terrain-island.test.mjs',
   'assets/vector-paint.test.mjs',
   'scripts/patch-maplibre-terrain-clip.test.mjs',
+  'scripts/lib/geo.test.mjs',
+  '../runtime/lib/runtime-lib.test.mjs',
   '../runtime/qa.test.mjs',
   '../runtime/shoot.test.mjs',
   '../runtime/render.test.mjs',
+  '../install-skill.test.mjs',
 ];
 for (const rel of tunerAndRuntimeTests) {
   runUnitTest(rel, join(root, rel));
@@ -371,7 +374,7 @@ for (const rel of tunerAndRuntimeTests) {
   } else {
     const textFiles = gitRun.stdout.split('\n').filter((f) =>
       f && existsSync(join(pkg, f)) &&
-      (/^(tuner|site|references|runtime|schemas|templates|agents)\//.test(f) || f === 'SKILL.md') &&
+      (/^(tuner|site|references|runtime|schemas|templates|agents)\//.test(f) || f === 'SKILL.md' || f === 'install-skill.mjs' || f === 'install-skill.test.mjs') &&
       !f.startsWith('tuner/vendor/')
     );
     const decoder = new TextDecoder('utf-8', { fatal: true });
