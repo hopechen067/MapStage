@@ -10,7 +10,10 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
-  if (root) root.AntiqueVectorPaint = api;
+  if (root) {
+    root.AntiqueVectorPaint = api;
+    root.MapStageVectorPaint = api;
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
@@ -1042,7 +1045,7 @@
     var raw = Array.isArray(t.tiles) && t.tiles.length ? t.tiles : [
       'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
     ];
-    var tiles = raw.map(absolutizeTileUrl);
+    var tiles = raw.map(function (u) { return absolutizeTileUrl(u); });
     var src = {
       type: 'raster-dem',
       tiles: tiles,
@@ -1316,6 +1319,10 @@
     map.setLayoutProperty('vl-hillshade', 'visibility', on ? 'visible' : 'none');
   }
 
+  var WATER_LAYER_IDS = LAYER_DEFS.filter(function (def) {
+    return def.source === SOURCE_ID && (def['source-layer'] === 'water' || def['source-layer'] === 'waterway');
+  }).map(function (def) { return def.id; });
+
   var ROAD_LAYER_IDS = LAYER_DEFS.filter(function (def) {
     return def['source-layer'] === 'transportation';
   }).map(function (def) { return def.id; });
@@ -1434,6 +1441,7 @@
     setRoads: setRoads,
     setLandcover: setLandcover,
     setFarLandcover: setFarLandcover,
+    WATER_LAYER_IDS: WATER_LAYER_IDS,
     ROAD_LAYER_IDS: ROAD_LAYER_IDS,
     DEFAULT_ELEVATION_STOPS: DEFAULT_ELEVATION_STOPS,
     elevationColorExpr: elevationColorExpr,

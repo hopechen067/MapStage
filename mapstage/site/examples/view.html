@@ -6,6 +6,15 @@
   <title>示例 · MapStage</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&display=swap" rel="stylesheet">
+  <script>
+    /* 明暗偏好先于样式生效，避免闪白 */
+    (function () {
+      try {
+        var t = localStorage.getItem('mapstage-site-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>

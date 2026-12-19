@@ -242,4 +242,47 @@ const vis = (st, id) => (layer(st, id).layout || {}).visibility || 'visible';
   assert.ok(satErrs.some((e) => /没有卫星底图/.test(e)), 'offline rejects satellite');
 }
 
+// ── mapstage-look.js 独立纯模块契约 & story 不再依赖 tuner-vector.js ─
+{
+  const Look = require('./mapstage-look.js');
+  const requiredKeys = [
+    'BASEMAP_STYLES', 'BASEMAP_IDS', 'SAT_HILLSHADE', 'NIGHT_LIGHT_BOUNDS',
+    'colorRows', 'effectivePaint', 'baseParts', 'applyBasemapParams',
+    'lightsParts', 'resolveNightConfig', 'mercatorRowLat', 'equirectRowForLat',
+    'equirectToMercator', 'findSkin', 'luminance', 'contrastRatio',
+    'tenDashColor', 'resolveLook', 'applyLookToStyle', 'nightSpec', 'prepareNight',
+  ];
+  requiredKeys.forEach((k) => {
+    assert.ok(Look[k] !== undefined, 'MapStageLook exports ' + k);
+  });
+
+  // tenDashColor 对暗底返回浅色、亮底返回深色，MapStage.tenDashColor 同步委派
+  const darkLook = Look.resolveLook({}, story({ basemap: 'nightlights' }));
+  const lightLook = Look.resolveLook({}, story({ basemap: 'qinglv' }));
+  assert.equal(Look.tenDashColor(darkLook), M.TEN_DASH_LIGHT);
+  assert.equal(Look.tenDashColor(lightLook), M.TEN_DASH_INK);
+  assert.equal(M.tenDashColor(darkLook), M.TEN_DASH_LIGHT);
+  assert.equal(M.tenDashColor(false), M.TEN_DASH_INK);
+  assert.equal(M.tenDashColor('#040a1a'), M.TEN_DASH_LIGHT);
+  assert.equal(M.tenDashColor('#7fa8c4'), M.TEN_DASH_INK);
+
+  // applyLookToStyle 使用 VP.WATER_LAYER_IDS 而不是调用 VP.overlayParts
+  let overlayCalls = 0;
+  const spyVP = Object.assign({}, VP, {
+    overlayParts() {
+      overlayCalls += 1;
+      return VP.overlayParts.apply(VP, arguments);
+    },
+  });
+  const st = VP.buildStyle({ paint: VP.DEFAULT_PAINT });
+  Look.applyLookToStyle(st, darkLook, { VP: spyVP });
+  assert.equal(overlayCalls, 0, 'applyLookToStyle uses VP.WATER_LAYER_IDS without calling VP.overlayParts');
+  assert.equal(st.layers.find((l) => l.id === 'vl-water').layout.visibility, 'none');
+
+  // mapstage-story.js 不再加载或引用 tuner-vector.js
+  const storySrc = readFileSync(join(here, 'mapstage-story.js'), 'utf8');
+  assert.ok(!/tuner-vector|AntiqueTunerVector/.test(storySrc), 'mapstage-story.js must not reference tuner-vector.js');
+  assert.ok(/mapstage-look\.js/.test(storySrc), 'mapstage-story.js dynamically loads mapstage-look.js');
+}
+
 console.log('mapstage-look.test ok');

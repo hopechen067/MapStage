@@ -8,8 +8,20 @@ import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
 const VP = require('./vector-paint.js');
+const Look = require('./mapstage-look.js');
 const TV = require('./tuner-vector.js');
 const params = require('./tuner-params.js');
+
+// ---- tuner-vector.js delegates all pure look/basemap/night helpers to mapstage-look.js ----
+for (const k of [
+  'SKIP_COLOR_KEYS', 'RELIEF_ID', 'BASEMAP_STYLES', 'LIGHT_IDS', 'lightsParts',
+  'NIGHT_LAYER_ID', 'NIGHT_SOURCE_ID', 'nightLayerSpec', 'equirectToMercator',
+  'glowOpacity', 'resolveNightConfig', 'mercatorRowLat', 'equirectRowForLat',
+  'nightSourceSpec', 'applyBasemapParams', 'effectivePaint', 'effectiveStops',
+  'colorRows', 'baseParts',
+]) {
+  assert.strictEqual(TV[k], Look[k], 'tuner-vector.' + k + ' delegates directly to mapstage-look.' + k);
+}
 
 const tileCfg = {
   terrain: {
@@ -302,7 +314,11 @@ TV.BASEMAP_STYLES.forEach((style) => {
       _rampCalls: 0,
     };
     sandbox.globalThis = sandbox;
+    vm.runInNewContext(readFileSync(join(here, 'mapstage-look.js'), 'utf8'), sandbox);
     vm.runInNewContext(readFileSync(join(here, 'tuner-vector.js'), 'utf8'), sandbox);
+    assert.strictEqual(sandbox.AntiqueTunerVector.BASEMAP_STYLES, sandbox.MapStageLook.BASEMAP_STYLES, 'browser tuner-vector delegates BASEMAP_STYLES to MapStageLook');
+    assert.strictEqual(sandbox.AntiqueTunerVector.effectivePaint, sandbox.MapStageLook.effectivePaint, 'browser tuner-vector delegates effectivePaint to MapStageLook');
+    assert.strictEqual(sandbox.AntiqueTunerVector.baseParts, sandbox.MapStageLook.baseParts, 'browser tuner-vector delegates baseParts to MapStageLook');
 
     const sources = {};
     const layers = { hillshade: { id: 'hillshade' } };

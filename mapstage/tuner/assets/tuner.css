@@ -1,57 +1,12 @@
-/* MapStage Studio（调参台）。颜色 token 与官网 site.css 同源，明暗跟随官网偏好。
+@import url('tokens.css');
+
+/* MapStage Studio（调参台）。颜色与字体 token 由 tokens.css 与官网同源提供，明暗跟随官网偏好。
    地图画布和古卷滤镜叠层不受主题影响；只有 chrome 与参数面板换肤。 */
 :root {
-  --paper: #f3eee3;
-  --paper-2: #ebe3d3;
-  --card: #fbf8f1;
-  --ink: #241b14;
-  --ink-2: #5a4d40;
-  --ink-3: #8a7b69;
-  --rule: #ddd2bf;
-  --seal: #b3332a;
-  --seal-ink: #fff7ee;
-  --gold: #9a6b2c;
-  --shadow: 0 1px 2px rgba(36, 27, 20, 0.06), 0 8px 24px rgba(36, 27, 20, 0.12);
-  --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
-  --sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
-  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
   --map-bg: #04070d;
   --chrome-h: 52px;
   --panel-w: 360px;
   --radius: 8px;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --paper: #16130f;
-    --paper-2: #1e1a15;
-    --card: #221d17;
-    --ink: #ece4d4;
-    --ink-2: #c3b6a0;
-    --ink-3: #8d806c;
-    --rule: #3a3229;
-    --seal: #d2564a;
-    --seal-ink: #1a0f0b;
-    --gold: #d6a85e;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
-    color-scheme: dark;
-  }
-}
-
-:root[data-theme='dark'] {
-  --paper: #16130f;
-  --paper-2: #1e1a15;
-  --card: #221d17;
-  --ink: #ece4d4;
-  --ink-2: #c3b6a0;
-  --ink-3: #8d806c;
-  --rule: #3a3229;
-  --seal: #d2564a;
-  --seal-ink: #1a0f0b;
-  --gold: #d6a85e;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
-  color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

@@ -214,4 +214,16 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
   assert.equal(posted.length, 1, 'only initial ready message was posted');
 }
 
+// 6. fingerprint() 输出与 host.html / runtime/lib/fingerprint.mjs 逐字节一致
+{
+  const { win } = createHarness();
+  const fp = win.MapStage.hosts.fingerprint;
+  assert.equal(typeof fp, 'function');
+  assert.equal(fp(''), 'bdcb81aee8d83');
+  assert.equal(fp('hello'), '106f3a63cd7226');
+  assert.equal(fp('{"id":"hexi"}\n{}'), '3ec86a044f388');
+  assert.equal(fp('河西走廊\n{"version":3}'), '1a7cb7984ca06c');
+  assert.notEqual(fp('a'), fp('b'));
+}
+
 console.log('mapstage-hosts.test ok');

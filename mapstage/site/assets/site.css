@@ -1,66 +1,29 @@
-/* MapStage 官网共用样式。页面只写结构，颜色一律走 :root token。 */
+/* MapStage 官网共用样式。页面只写结构，共用明暗 token 见 studio/assets/tokens.css。 */
+@import url('../studio/assets/tokens.css');
+
 :root {
-  --paper: #f3eee3;
-  --paper-2: #ebe3d3;
-  --card: #fbf8f1;
-  --ink: #241b14;
-  --ink-2: #5a4d40;
-  --ink-3: #8a7b69;
-  --rule: #ddd2bf;
-  --seal: #b3332a;
-  --seal-ink: #fff7ee;
   --water: #2e5f6e;
-  --gold: #9a6b2c;
   --code-bg: #2a231c;
   --code-ink: #efe6d4;
   --code-dim: #a99a83;
-  --shadow: 0 1px 2px rgba(36, 27, 20, 0.06), 0 8px 24px rgba(36, 27, 20, 0.08);
-  --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
-  --sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
-  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
   --header-h: 60px;
   --max: 1180px;
-  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --paper: #16130f;
-    --paper-2: #1e1a15;
-    --card: #221d17;
-    --ink: #ece4d4;
-    --ink-2: #c3b6a0;
-    --ink-3: #8d806c;
-    --rule: #3a3229;
-    --seal: #d2564a;
-    --seal-ink: #1a0f0b;
     --water: #7fb2bf;
-    --gold: #d6a85e;
     --code-bg: #0f0d0a;
     --code-ink: #ece4d4;
     --code-dim: #8d806c;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
-    color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  --paper: #16130f;
-  --paper-2: #1e1a15;
-  --card: #221d17;
-  --ink: #ece4d4;
-  --ink-2: #c3b6a0;
-  --ink-3: #8d806c;
-  --rule: #3a3229;
-  --seal: #d2564a;
-  --seal-ink: #1a0f0b;
   --water: #7fb2bf;
-  --gold: #d6a85e;
   --code-bg: #0f0d0a;
   --code-ink: #ece4d4;
   --code-dim: #8d806c;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.35);
-  color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

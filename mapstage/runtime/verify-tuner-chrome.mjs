@@ -28,15 +28,19 @@ const html = readFileSync(tunerHtmlPath, 'utf8');
 const source = readPageSource(tunerHtmlPath);
 const scenes = JSON.parse(readFileSync(join(repo, 'tuner', 'scenes.json'), 'utf8'));
 
-function parseRootVars(css, label) {
-  const m = css.match(/:root\s*\{([\s\S]*?)\n\}/);
-  assert.ok(m, label + ' missing :root');
+function parseVarsBlock(block) {
   const vars = {};
-  for (const part of m[1].split(';')) {
+  for (const part of block.split(';')) {
     const kv = part.match(/--([\w-]+)\s*:\s*([\s\S]+)/);
     if (kv) vars['--' + kv[1]] = kv[2].trim();
   }
   return vars;
+}
+
+function parseBlock(css, pattern, label) {
+  const m = css.match(pattern);
+  assert.ok(m, label);
+  return parseVarsBlock(m[1]);
 }
 
 function parseRgb(cssColor) {
@@ -45,14 +49,30 @@ function parseRgb(cssColor) {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-// --- tokens: Studio wears the site's palette ---------------------------------------
-const studioVars = parseRootVars(readPageCss(tunerHtmlPath), 'tuner.css');
-const siteVars = parseRootVars(readFileSync(join(repo, 'site', 'assets', 'site.css'), 'utf8'), 'site.css');
-for (const k of ['--paper', '--paper-2', '--card', '--ink', '--ink-2', '--ink-3', '--rule', '--seal', '--seal-ink', '--gold']) {
-  assert.ok(studioVars[k], 'tuner.css :root missing ' + k);
-  assert.equal(studioVars[k], siteVars[k], k + ' must equal the site token');
+// --- tokens: Studio and site share tuner/assets/tokens.css ----------------------------
+const tokensCss = readFileSync(join(repo, 'tuner', 'assets', 'tokens.css'), 'utf8');
+const tunerCss = readPageCss(tunerHtmlPath);
+const siteCss = readFileSync(join(repo, 'site', 'assets', 'site.css'), 'utf8');
+
+assert.match(tunerCss, /@import\s+(?:url\(\s*['"]?tokens\.css['"]?\s*\)|['"]tokens\.css['"])\s*;/, 'tuner.css must @import tokens.css');
+assert.match(siteCss, /@import\s+(?:url\(\s*['"]?\.\.\/studio\/assets\/tokens\.css['"]?\s*\)|['"]\.\.\/studio\/assets\/tokens\.css['"])\s*;/, 'site.css must @import ../studio/assets/tokens.css');
+
+const lightTokens = parseBlock(tokensCss, /:root\s*\{([\s\S]*?)\n\}/, 'tokens.css missing light :root');
+const mediaDarkTokens = parseBlock(tokensCss, /:root:not\(\[data-theme=['"]light['"]\]\)\s*\{([\s\S]*?)\}/, 'tokens.css missing prefers-color-scheme dark block');
+const attrDarkTokens = parseBlock(tokensCss, /:root\[data-theme=['"]dark['"]\]\s*\{([\s\S]*?)\n\}/, 'tokens.css missing [data-theme=dark] block');
+
+const COLOR_TOKENS = ['--paper', '--paper-2', '--card', '--ink', '--ink-2', '--ink-3', '--rule', '--seal', '--seal-ink', '--gold', '--shadow'];
+const FONT_TOKENS = ['--serif', '--sans', '--mono'];
+for (const k of [...COLOR_TOKENS, ...FONT_TOKENS]) {
+  assert.ok(lightTokens[k], 'tokens.css light :root missing ' + k);
 }
-assert.match(studioVars['--serif'], /Noto Serif SC/);
+for (const k of COLOR_TOKENS) {
+  assert.ok(mediaDarkTokens[k], 'tokens.css prefers-color-scheme dark missing ' + k);
+  assert.ok(attrDarkTokens[k], 'tokens.css [data-theme=dark] missing ' + k);
+  assert.equal(mediaDarkTokens[k], attrDarkTokens[k], 'tokens.css dark blocks disagree on ' + k);
+}
+assert.match(lightTokens['--serif'], /Noto Serif SC/);
+const studioVars = parseBlock(tunerCss, /:root\s*\{([\s\S]*?)\n\}/, 'tuner.css missing :root');
 assert.ok(studioVars['--map-bg'], 'tuner.css keeps --map-bg for the canvas backdrop');
 
 // --- structure ------------------------------------------------------------------------
@@ -89,7 +109,7 @@ for (const gone of ['look-rail', 'status-bar', 'panel-toggle', 'demo-banner', 's
 }
 
 console.log('TUNER CHROME STATIC OK');
-console.log(JSON.stringify({ paper: studioVars['--paper'], seal: studioVars['--seal'], scenes: scenes.scenes.length }, null, 2));
+console.log(JSON.stringify({ paper: lightTokens['--paper'], seal: lightTokens['--seal'], scenes: scenes.scenes.length }, null, 2));
 
 const base = (process.argv[2] || '').replace(/\/$/, '');
 if (!base) process.exit(0);

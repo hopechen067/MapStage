@@ -7,6 +7,15 @@
   <meta name="description" content="MapStage 示例库：底图、路线、地名、镜头、字卡、合规、逐帧舞台、游戏地图，每个功能一个能直接复制运行的示例。">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&display=swap" rel="stylesheet">
+  <script>
+    /* 明暗偏好先于样式生效，避免闪白 */
+    (function () {
+      try {
+        var t = localStorage.getItem('mapstage-site-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>

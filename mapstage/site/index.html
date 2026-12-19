@@ -10,6 +10,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <script>
+    /* 明暗偏好先于样式生效，避免闪白 */
+    (function () {
+      try {
+        var t = localStorage.getItem('mapstage-site-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="assets/site.css">
   <style>
     .hero { padding: 72px 0 88px; }
@@ -299,6 +308,7 @@ await page.screenshot({ path });</pre></div>
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="studio/assets/vector-paint.js"></script>
   <script src="studio/assets/map-fx.js"></script>
+  <script src="studio/assets/mapstage-look.js"></script>
   <script src="studio/assets/mapstage-story.js"></script>
   <script>
     (function () {

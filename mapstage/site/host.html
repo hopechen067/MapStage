@@ -27,22 +27,10 @@
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="studio/assets/vector-paint.js"></script>
   <script src="studio/assets/map-fx.js"></script>
+  <script src="studio/assets/mapstage-look.js"></script>
   <script src="studio/assets/mapstage-story.js"></script>
   <script src="studio/assets/mapstage-hosts.js"></script>
   <script>
-    // 轻量指纹：story + preset 原文。截帧器用它判断「续拍的旧帧是不是同一份数据拍的」。
-    function fingerprint(text) {
-      var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-      for (var i = 0; i < text.length; i++) {
-        var c = text.charCodeAt(i);
-        h1 = Math.imul(h1 ^ c, 2654435761);
-        h2 = Math.imul(h2 ^ c, 1597334677);
-      }
-      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-      return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-    }
-
     (async function boot() {
       var q = new URLSearchParams(location.search);
       var storyUrl = new URL(q.get('story') || 'examples/story-hexi.json', location.href);
@@ -79,7 +67,7 @@
         fps: stage.fps,
         width: innerWidth,
         height: innerHeight,
-        hash: fingerprint(storyText + '\n' + presetText),
+        hash: MapStage.hosts.fingerprint(storyText + '\n' + presetText),
       };
       window.__mapstageReady = true;
       // 被 iframe 嵌入（Remotion 等）时，用 postMessage 接受 seek

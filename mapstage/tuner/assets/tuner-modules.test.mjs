@@ -31,11 +31,22 @@ for (const [, names, global] of blocks) {
 
 // --- index.html loads the modules before the app ---------------------------
 const html = readFileSync(join(here, '..', 'index.html'), 'utf8');
-const order = ['tuner-util.js', 'tuner-params.js', 'tuner-app.js'].map((f) =>
-  html.indexOf('assets/' + f)
-);
+const order = [
+  'tuner-util.js',
+  'tuner-params.js',
+  'mapstage-look.js',
+  'tuner-isolate.js',
+  'tuner-map.js',
+  'tuner-vector.js',
+  'tuner-app.js',
+  'tuner-shell.js',
+].map((f) => html.indexOf('assets/' + f));
 assert.ok(order.every((i) => i > 0), 'index.html loads all tuner modules');
-assert.deepEqual(order.slice().sort((a, b) => a - b), order, 'util → params → app');
+assert.deepEqual(
+  order.slice().sort((a, b) => a - b),
+  order,
+  'util → params → look → isolate → map → vector → app → shell'
+);
 
 // --- util ------------------------------------------------------------------
 assert.equal(util.clamp(5, 0, 1), 1);
@@ -142,12 +153,47 @@ assert.notEqual(params.DEFAULT_PARAMS.css.sepia, 0.5, 'mergeParams does not muta
   assert.equal(validStrings.maplibre.hillshade.exaggeration, 0, 'negative hillshade.exaggeration clamped to 0');
 }
 
-// tuner-app.js contract checks for Phase 0 fixes
-assert.match(app, /skinId:\s*\(params\.ui && params\.ui\.skinId\)\s*\|\|\s*undefined/, 'exportParams exports ui.skinId');
-assert.doesNotMatch(app, /\bskin:\s*\(params\.ui && params\.ui\.skinId\)/, 'exportParams no longer exports mismatched ui.skin');
+// tuner-params.js exportParams() behavioral tests + round-trip
+{
+  const withSkin = params.mergeParams(params.DEFAULT_PARAMS, { ui: { skinId: 'ink', basemapId: 'ink' } });
+  const exported = params.exportParams(withSkin);
+  assert.equal(exported.version, 3, 'exportParams defaults to v3');
+  assert.equal(exported.css.vignetteStrength, 0, 'exportParams keeps vignetteStrength 0');
+  assert.equal(exported.ui.skinId, 'ink', 'exportParams exports ui.skinId');
+  assert.equal('skin' in exported.ui, false, 'exportParams no longer emits mismatched ui.skin');
+  assert.equal(exported.ui.basemapId, 'ink');
+  const roundTripped = params.mergeParams(params.DEFAULT_PARAMS, exported);
+  assert.equal(roundTripped.ui.skinId, 'ink', 'exportParams -> mergeParams preserves ui.skinId');
+  assert.equal(roundTripped.maplibre.terrainExaggeration, withSkin.maplibre.terrainExaggeration);
+}
+
+// tuner-app.js / tuner-map.js contract checks
+const tunerMapSrc = readFileSync(join(here, 'tuner-map.js'), 'utf8');
 assert.doesNotMatch(app, /if \(obj\.ui\) Object\.assign\(params\.ui/, 'btn-paste does not bypass mergeParams retired-key stripping');
-assert.match(app, /addHanCityLayer\(\)\.catch\(/, 'async addHanCityLayer attaches .catch()');
+assert.match(tunerMapSrc, /addHanCityLayer\(\)\.catch\(/, 'async addHanCityLayer attaches .catch()');
 assert.doesNotMatch(app, /b\.innerHTML\s*=\s*'<strong>'/, 'renderSceneList avoids unescaped innerHTML');
+
+// STORAGE_KEY modernization + legacy migration
+{
+  assert.equal(params.STORAGE_KEY, 'mapstage-studio-v1');
+  assert.equal(params.LEGACY_STORAGE_KEY, 'china-antique-maplibre-tuner-v1');
+  const bag = new Map();
+  const mockStorage = {
+    getItem: (k) => (bag.has(k) ? bag.get(k) : null),
+    setItem: (k, v) => { bag.set(k, String(v)); },
+    removeItem: (k) => { bag.delete(k); },
+  };
+  bag.set(params.LEGACY_STORAGE_KEY, '{"id":"legacy"}');
+  assert.equal(params.loadStoredRaw(mockStorage), '{"id":"legacy"}', 'reads legacy key when new key absent');
+  assert.equal(bag.get(params.STORAGE_KEY), '{"id":"legacy"}', 'migrates legacy payload to STORAGE_KEY');
+  assert.equal(bag.has(params.LEGACY_STORAGE_KEY), false, 'removes legacy key after migration');
+
+  bag.set(params.STORAGE_KEY, '{"id":"current"}');
+  bag.set(params.LEGACY_STORAGE_KEY, '{"id":"old"}');
+  assert.equal(params.loadStoredRaw(mockStorage), '{"id":"current"}', 'prefers STORAGE_KEY over legacy key');
+  params.clearStored(mockStorage);
+  assert.equal(bag.size, 0, 'clearStored removes both current and legacy storage keys');
+}
 
 const v3 = params.mergeParams(params.DEFAULT_PARAMS, { mapstage: { terrainExaggeration: 2.5 } });
 assert.equal(v3.maplibre.terrainExaggeration, 2.5, 'v3 `mapstage` preset key is read');
@@ -224,10 +270,71 @@ assert.ok(hwOp[4] < hwOp[6], 'roads are fainter at national zoom');
 assert.equal(typeof overlay.layers.find((l) => l.id === 'vl-waterway').paint['line-opacity'], 'number', 'water keeps its opacity');
 assert.equal(defById['vl-minor'].minzoom, 8, 'LAYER_DEFS keeps its own road minzoom');
 
-// Phase 1 Studio cleanup guards
+// --- split modules: tuner-isolate.js & tuner-map.js ------------------------
+const isolateMod = require(join(here, 'tuner-isolate.js'));
+const mapMod = require(join(here, 'tuner-map.js'));
+const lookMod = require(join(here, 'mapstage-look.js'));
+
+assert.equal(isolateMod.GROUP_ORDER.length, 8, '8 geographic province groups');
+assert.deepEqual(
+  isolateMod.islandSideRgba('#ff0080').map((n) => Math.round(n * 255)),
+  [255, 0, 128, 255],
+  'islandSideRgba converts hex to normalized RGBA'
+);
+assert.equal(isolateMod.wantedMaskKind({ showRegionIsolate: false, hasFeature: true }), 'empty');
+assert.equal(isolateMod.wantedMaskKind({ showRegionIsolate: true, hasFeature: true, usesIsland: true }), 'island');
+assert.equal(isolateMod.wantedMaskKind({ showRegionIsolate: true, hasFeature: true, usesIsland: false, viewMode: 'globe' }), 'simple');
+assert.equal(isolateMod.wantedMaskKind({ showRegionIsolate: true, hasFeature: true, usesIsland: false, viewMode: 'map', zoom: 3.5 }), 'simple');
+assert.equal(isolateMod.wantedMaskKind({ showRegionIsolate: true, hasFeature: true, usesIsland: false, viewMode: 'map', zoom: 6 }), 'tiled');
+assert.equal(isolateMod.clipSigFor({ usesIsland: false }), 'off');
+assert.equal(
+  isolateMod.clipSigFor({
+    usesIsland: true,
+    regionId: 'gansu',
+    merc: { x0: 0.1, y0: 0.2, x1: 0.3, y1: 0.4 },
+    feature: { geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } },
+  }),
+  'on:gansu:0.10000,0.20000,0.30000,0.40000:4'
+);
+
+assert.equal(mapMod.vectorWidthMult({ riverL1Width: 3.6 }, { riverL1Width: 1.8 }, 'riverL1Width'), 2);
+assert.equal(mapMod.vectorWidthMult({ riverL1Width: 0 }, { riverL1Width: 1.8 }, 'riverL1Width'), 1);
+
+const resolvedOff = mapMod.resolveTileConfig({ satellite: { tiles: [] }, terrain: { enabled: false } }, lookMod);
+assert.equal(resolvedOff.satellite.enabled, false, 'empty satellite tiles disables satellite');
+assert.equal(resolvedOff.terrain.enabled, false, 'terrain disabled propagates');
+assert.ok(resolvedOff.nightLights && resolvedOff.nightLights.image === 'assets/night-lights.png', 'default nightLights resolved via mapstage-look');
+
+const resolvedOn = mapMod.resolveTileConfig(
+  {
+    satellite: { enabled: true, tiles: ['https://example.test/{z}/{y}/{x}.jpg'] },
+    terrain: { enabled: true, tiles: ['https://example.test/dem/{z}/{x}/{y}.png'] },
+  },
+  lookMod
+);
+const builtStyle = mapMod.buildMapStyle(resolvedOn, params.DEFAULT_PARAMS, { VP, look: lookMod });
+assert.equal(builtStyle.style.version, 8);
+assert.ok(builtStyle.style.sources.terrain && builtStyle.style.sources['terrain-hillshade'], 'dualSource creates dedicated hillshade DEM');
+assert.ok(builtStyle.style.sources.basemapRaster && builtStyle.style.sources.openmaptiles);
+const builtLayerIds = builtStyle.style.layers.map((l) => l.id);
+assert.ok(builtLayerIds.includes('background') && builtLayerIds.includes('satellite') && builtLayerIds.includes('vl-relief') && builtLayerIds.includes('hillshade'));
+assert.ok(builtStyle.vectorOverlayIds.water.length > 0 && builtStyle.vectorOverlayIds.roads.length > 0);
+assert.equal(builtStyle.style.glyphs, VP.GLYPHS_URL);
+
+const singleDemCfg = mapMod.resolveTileConfig(
+  { terrain: { enabled: true, dualSource: false, tiles: ['https://example.test/dem/{z}/{x}/{y}.png'] } },
+  lookMod
+);
+const singleDemBuilt = mapMod.buildMapStyle(singleDemCfg, params.DEFAULT_PARAMS, { VP, look: lookMod });
+assert.equal(singleDemBuilt.style.sources['terrain-hillshade'], undefined, 'dualSource=false shares one DEM');
+
+// Phase 1 & 2 Studio hygiene guards
 assert.doesNotMatch(html, /three@0\.160\.0/, 'index.html no longer loads unused Three.js');
+assert.match(html, /mapstage-studio-v1/, 'index.html documents modernized storage key');
 assert.match(app, /fetch\('presets\/antique-default\.json'\)/, 'tuner-app.js fetches canonical presets/antique-default.json');
 assert.doesNotMatch(app, /preset-antique-default\.json/, 'tuner-app.js drops duplicate root preset path');
+assert.ok(app.split('\n').length <= 900, 'tuner-app.js stays lean after module extraction (' + app.split('\n').length + ' lines)');
+assert.match(readFileSync(join(here, 'tuner.css'), 'utf8'), /@import\s+url\(['"]tokens\.css['"]\)/, 'tuner.css imports shared tokens.css');
 const scenesJson = JSON.parse(readFileSync(join(here, '..', 'scenes.json'), 'utf8'));
 for (const sc of scenesJson.scenes) {
   assert.equal('showRiverLabels' in (sc.ui || {}), false, sc.id + ' has no retired showRiverLabels');

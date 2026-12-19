@@ -341,7 +341,7 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
   const vm = await import('node:vm');
   const storySrc = readFileSync(join(here, 'mapstage-story.js'), 'utf8');
   const VP = require('./vector-paint.js');
-  const TV = require('./tuner-vector.js');
+  const Look = require('./mapstage-look.js');
   const Fx = require('./map-fx.js');
 
   function makeEl(tag = 'div') {
@@ -431,7 +431,11 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
         list.forEach((x) => x.fn(payload));
       }
       addSource(id, s) {
-        this.sources[id] = { spec: s, setData(d) { this.data = d; } };
+        this.sources[id] = {
+          spec: s,
+          setDataCalls: 0,
+          setData(d) { this.setDataCalls += 1; this.data = d; },
+        };
       }
       getSource(id) { return this.sources[id]; }
       isSourceLoaded() { return true; }
@@ -457,11 +461,16 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
       getComputedStyle: () => ({ position: 'static' }),
       location: { href: 'http://localhost/studio/' },
       MapStage: { hosts: hostsSentinel },
-      AntiqueVectorPaint: VP,
-      AntiqueMapFx: Object.assign({}, Fx, opts.fxOverride || {}),
       maplibregl: { Map: FakeMap, Marker: FakeMarker },
     };
-    if (opts.withTV !== false) ctx.AntiqueTunerVector = TV;
+    if (opts.modernGlobalsOnly) {
+      ctx.MapStageVectorPaint = VP;
+      ctx.MapStageFx = Object.assign({}, Fx, opts.fxOverride || {});
+    } else {
+      ctx.AntiqueVectorPaint = VP;
+      ctx.AntiqueMapFx = Object.assign({}, Fx, opts.fxOverride || {});
+    }
+    if (opts.withLook !== false) ctx.MapStageLook = Look;
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.runInNewContext(storySrc, ctx);
@@ -483,15 +492,16 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
     assert.equal(typeof ctx.MapStage.mount, 'function');
   }
 
-  // 2) loadScript deduplicates concurrent in-flight script loads per URL
+  // 2) loadScript deduplicates concurrent in-flight loads of assets/mapstage-look.js (NOT tuner-vector.js)
   {
-    const { ctx, scripts, maps, makeEl } = makeSandbox({ withTV: false });
+    const { ctx, scripts, maps, makeEl } = makeSandbox({ withLook: false });
     const sWithLook = Object.assign({}, miniStory, { look: { basemap: 'qinglv' } });
     const p1 = ctx.MapStage.mount(makeEl(), { story: sWithLook, assetBase: 'http://localhost/studio/' });
     const p2 = ctx.MapStage.mount(makeEl(), { story: sWithLook, assetBase: 'http://localhost/studio/' });
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(scripts.length, 1, 'concurrent mounts inject only 1 script tag');
-    ctx.AntiqueTunerVector = TV;
+    assert.match(scripts[0].src, /assets\/mapstage-look\.js$/, 'dynamically loads mapstage-look.js');
+    ctx.MapStageLook = Look;
     scripts[0].onload();
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(maps.length, 2);
@@ -499,6 +509,56 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
     const [st1, st2] = await Promise.all([p1, p2]);
     st1.destroy();
     st2.destroy();
+  }
+
+  // 2b) Plain non-basemap story mounts cleanly with modern aliases and without MapStageLook loaded
+  {
+    const { ctx, scripts, maps, makeEl } = makeSandbox({ withLook: false, modernGlobalsOnly: true });
+    const p = ctx.MapStage.mount(makeEl(), { story: miniStory });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(scripts.length, 0, 'non-basemap story does not dynamically load mapstage-look.js');
+    maps[0].emit('load');
+    const stage = await p;
+    stage.destroy();
+  }
+
+  // 2c) mountRoute.render skips redundant setData when hidden/empty or progress unchanged
+  {
+    const { ctx, maps, makeEl } = makeSandbox();
+    const routeStory = {
+      version: 1,
+      id: 'route-opt',
+      duration: 10,
+      sites: [
+        { id: 'a', name: '甲', lngLat: [100, 36] },
+        { id: 'b', name: '乙', lngLat: [104, 38] },
+      ],
+      routes: [
+        { id: 'r1', side: 'red', role: 'primary', via: ['a', 'b'], draw: [2, 6], hold: 8 },
+      ],
+      shots: [{ t: 0, center: [102, 37], zoom: 5 }],
+    };
+    const p = ctx.MapStage.mount(makeEl(), { story: routeStory });
+    await new Promise((r) => setTimeout(r, 0));
+    maps[0].emit('load');
+    const stage = await p;
+    const progSrc = maps[0].getSource('ms-r-r1-prog');
+    assert.equal(progSrc.setDataCalls, 0, 'hidden at t=0 skips redundant setData');
+    stage.render(0.5);
+    stage.render(1.0);
+    assert.equal(progSrc.setDataCalls, 0, 'repeated hidden frames skip setData');
+    stage.render(4.0); // p = 0.5
+    assert.equal(progSrc.setDataCalls, 1, 'progress change updates source');
+    stage.render(4.0); // same p = 0.5
+    assert.equal(progSrc.setDataCalls, 1, 'identical progress skips setData');
+    stage.render(6.5); // hold: p = 1
+    stage.render(7.0); // hold: p = 1 unchanged
+    stage.render(7.5); // hold: p = 1 unchanged
+    assert.equal(progSrc.setDataCalls, 2, 'hold frames at p=1 only upload once');
+    stage.render(9.0); // exits window -> clears once
+    stage.render(9.5); // already cleared -> skips
+    assert.equal(progSrc.setDataCalls, 3, 'exit resets once and subsequent hidden frames skip');
+    stage.destroy();
   }
 
   // 3) Fatal style-load error rejects mount() and cleans up DOM + map.remove()

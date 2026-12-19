@@ -541,4 +541,23 @@ assert.ok(ids.includes('vl-relief'));
   assert.equal(exported.css.sepia, 0.2);
 }
 
+// ── Phase 2: modern alias, WATER_LAYER_IDS, multi-URL terrainSource mapping ──
+{
+  assert.equal(globalThis.AntiqueVectorPaint, VP);
+  assert.equal(globalThis.MapStageVectorPaint, VP, 'modern MapStageVectorPaint alias exposed');
+  assert.deepEqual(VP.WATER_LAYER_IDS, VP.overlayParts({ groups: ['water'] }).ids.water, 'WATER_LAYER_IDS matches water overlay IDs');
+  const multi = VP.buildStyle({
+    paint: VP.DEFAULT_PAINT,
+    tileConfig: {
+      terrain: {
+        tiles: ['/t/a.example/t/{z}/{x}/{y}.png', '/t/b.example/t/{z}/{x}/{y}.png'],
+      },
+    },
+  });
+  assert.deepEqual(multi.sources.terrain.tiles, [
+    'https://a.example/t/{z}/{x}/{y}.png',
+    'https://b.example/t/{z}/{x}/{y}.png',
+  ]);
+}
+
 console.log('vector-paint.test.mjs ok');
