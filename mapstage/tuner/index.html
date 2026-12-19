@@ -27,10 +27,8 @@
   <script src="vendor/maplibre-gl.js?v=20260903-mesh-rim14"></script>
   <script src="assets/map-fx.js?v=20260823-blackbg"></script>
   <script src="assets/vector-paint.js?v=20260929-roadtiers"></script>
-  <!-- Three.js r160 · 3D 城池 custom layer 依赖 -->
-  <script src="https://unpkg.com/three@0.160.0/build/three.min.js" crossorigin="anonymous" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O"></script>
   <script src="assets/han-city-3d.js?v=20260829-isolate-cities"></script>
-  <!-- Tile endpoints: public default has satellite OFF; optional local override is gitignored -->
+  <!-- Tile endpoints: public default uses EOX Sentinel-2 cloudless + AWS Terrarium; optional local override is gitignored -->
   <script src="map-tiles.config.js"></script>
   <script src="map-tiles.config.local.js" onerror="/* optional local overrides */"></script>
   <link rel="stylesheet" href="assets/tuner.css?v=20261020-studio" />
@@ -135,27 +133,27 @@
               <summary>卫星 <small>Satellite</small></summary>
               <div class="group-body">
                         <div class="ctrl" data-key="satellite.opacity">
-                          <div class="ctrl-row"><label>不透明度 opacity</label><span class="val">0.42</span></div>
+                          <div class="ctrl-row"><label>不透明度 opacity</label><span class="val">0.7</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.saturation">
-                          <div class="ctrl-row"><label>饱和度 saturation</label><span class="val">-0.55</span></div>
+                          <div class="ctrl-row"><label>饱和度 saturation</label><span class="val">-0.08</span></div>
                           <input type="range" min="-1" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.contrast">
-                          <div class="ctrl-row"><label>对比度 contrast</label><span class="val">-0.08</span></div>
+                          <div class="ctrl-row"><label>对比度 contrast</label><span class="val">0.02</span></div>
                           <input type="range" min="-1" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.brightnessMin">
-                          <div class="ctrl-row"><label>亮度下限 brightness-min</label><span class="val">0.14</span></div>
+                          <div class="ctrl-row"><label>亮度下限 brightness-min</label><span class="val">0.08</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.brightnessMax">
-                          <div class="ctrl-row"><label>亮度上限 brightness-max</label><span class="val">0.82</span></div>
+                          <div class="ctrl-row"><label>亮度上限 brightness-max</label><span class="val">0.96</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.hueRotate">
-                          <div class="ctrl-row"><label>色相旋转 hue-rotate (°)</label><span class="val">18</span></div>
+                          <div class="ctrl-row"><label>色相旋转 hue-rotate (°)</label><span class="val">12</span></div>
                           <input type="range" min="0" max="360" step="1" />
                         </div>
               </div>
@@ -164,7 +162,7 @@
               <summary>山影与地形 <small>Hillshade · Terrain</small></summary>
               <div class="group-body">
                         <div class="ctrl" data-key="hillshade.exaggeration">
-                          <div class="ctrl-row"><label>山影强度 exaggeration</label><span class="val">0.48</span></div>
+                          <div class="ctrl-row"><label>山影强度 exaggeration</label><span class="val">0.42</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="hillshade.illuminationDirection">
@@ -200,7 +198,7 @@
                           </div>
                         </div>
                         <div class="ctrl" data-key="terrainExaggeration">
-                          <div class="ctrl-row"><label>地形夸张 terrain</label><span class="val">0.22</span></div>
+                          <div class="ctrl-row"><label>地形夸张 terrain</label><span class="val">1.6</span></div>
                           <input type="range" min="0" max="3" step="0.01" />
                         </div>
               </div>
@@ -220,23 +218,23 @@
               </div>
             </div>
                         <div class="ctrl" data-key="css.sepia">
-                          <div class="ctrl-row"><label>sepia</label><span class="val">0.42</span></div>
+                          <div class="ctrl-row"><label>sepia</label><span class="val">0.08</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.saturate">
-                          <div class="ctrl-row"><label>saturate</label><span class="val">0.72</span></div>
+                          <div class="ctrl-row"><label>saturate</label><span class="val">0.98</span></div>
                           <input type="range" min="0" max="2" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.contrast">
-                          <div class="ctrl-row"><label>contrast</label><span class="val">1.06</span></div>
+                          <div class="ctrl-row"><label>contrast</label><span class="val">1.03</span></div>
                           <input type="range" min="0.5" max="2" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.brightness">
-                          <div class="ctrl-row"><label>brightness</label><span class="val">0.97</span></div>
+                          <div class="ctrl-row"><label>brightness</label><span class="val">1</span></div>
                           <input type="range" min="0.5" max="1.5" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.hueRotate">
-                          <div class="ctrl-row"><label>hue-rotate (°)</label><span class="val">-6</span></div>
+                          <div class="ctrl-row"><label>hue-rotate (°)</label><span class="val">-1</span></div>
                           <input type="range" min="-30" max="30" step="1" />
                         </div>
                         <div class="ctrl" data-key="css.warmTintColor" data-type="color">
@@ -247,11 +245,11 @@
                           </div>
                         </div>
                         <div class="ctrl" data-key="css.warmTintAlpha">
-                          <div class="ctrl-row"><label>暖色叠层 α</label><span class="val">0.14</span></div>
+                          <div class="ctrl-row"><label>暖色叠层 α</label><span class="val">0.04</span></div>
                           <input type="range" min="0" max="0.5" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.vignetteStrength">
-                          <div class="ctrl-row"><label>暗角强度 vignette</label><span class="val">0.22</span></div>
+                          <div class="ctrl-row"><label>暗角强度 vignette</label><span class="val">0</span></div>
                           <input type="range" min="0" max="0.8" step="0.01" />
                         </div>
               </div>
@@ -281,7 +279,7 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.26</span>
+                              <span class="val alpha-val">0.9</span>
                             </div>
                           </div>
                         </div>
@@ -293,12 +291,12 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.28</span>
+                              <span class="val alpha-val">0.55</span>
                             </div>
                           </div>
                         </div>
                         <div class="ctrl" data-key="water.riverL3Width">
-                          <div class="ctrl-row"><label>三级河线宽 base</label><span class="val">0.7</span></div>
+                          <div class="ctrl-row"><label>三级河线宽 base</label><span class="val">1.2</span></div>
                           <input type="range" min="0.1" max="3" step="0.05" />
                         </div>
                         <div class="ctrl" data-key="water.riverLevel2" data-type="rgba">
@@ -309,12 +307,12 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.34</span>
+                              <span class="val alpha-val">0.88</span>
                             </div>
                           </div>
                         </div>
                         <div class="ctrl" data-key="water.riverL2Width">
-                          <div class="ctrl-row"><label>二级河线宽 base</label><span class="val">1.0</span></div>
+                          <div class="ctrl-row"><label>二级河线宽 base</label><span class="val">2</span></div>
                           <input type="range" min="0.2" max="4" step="0.05" />
                         </div>
                         <div class="ctrl" data-key="water.riverLevel1" data-type="rgba">
@@ -325,12 +323,12 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.52</span>
+                              <span class="val alpha-val">0.95</span>
                             </div>
                           </div>
                         </div>
                         <div class="ctrl" data-key="water.riverL1Width">
-                          <div class="ctrl-row"><label>一级河线宽 base</label><span class="val">1.6</span></div>
+                          <div class="ctrl-row"><label>一级河线宽 base</label><span class="val">1.8</span></div>
                           <input type="range" min="0.2" max="6" step="0.05" />
                         </div>
               </div>
@@ -346,15 +344,15 @@
             <p class="hint">拖动地图会同步读数。看山脊 mesh：点「地形隆起」飞到祁连近景（zoom≈11 · pitch≈70），别停在全国俯视。</p>
             <div class="group-flat">
                         <div class="ctrl" data-key="camera.centerLng">
-                          <div class="ctrl-row"><label>经度 lng</label><span class="val">100.2</span></div>
+                          <div class="ctrl-row"><label>经度 lng</label><span class="val">104</span></div>
                           <input type="range" min="70" max="140" step="0.1" />
                         </div>
                         <div class="ctrl" data-key="camera.centerLat">
-                          <div class="ctrl-row"><label>纬度 lat</label><span class="val">38.5</span></div>
+                          <div class="ctrl-row"><label>纬度 lat</label><span class="val">35.5</span></div>
                           <input type="range" min="15" max="55" step="0.1" />
                         </div>
                         <div class="ctrl" data-key="camera.zoom">
-                          <div class="ctrl-row"><label>缩放 zoom</label><span class="val">5.2</span></div>
+                          <div class="ctrl-row"><label>缩放 zoom</label><span class="val">4.2</span></div>
                           <input type="range" min="3" max="14" step="0.1" />
                         </div>
                         <div class="ctrl" data-key="camera.pitch">
@@ -362,7 +360,7 @@
                           <input type="range" min="0" max="85" step="1" />
                         </div>
                         <div class="ctrl" data-key="camera.bearing">
-                          <div class="ctrl-row"><label>方位 bearing</label><span class="val">-8</span></div>
+                          <div class="ctrl-row"><label>方位 bearing</label><span class="val">0</span></div>
                           <input type="range" min="-180" max="180" step="1" />
                         </div>
             </div>

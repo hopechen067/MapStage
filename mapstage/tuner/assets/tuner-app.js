@@ -1,5 +1,5 @@
 /**
- * 古地图色调调参器 (tuner/index.html) — map, panel and state wiring.
+ * MapStage Studio (tuner/index.html) — map, panel and state wiring.
  * Stateless helpers live in tuner-util.js / tuner-params.js;
  * styles live in tuner.css.
  */
@@ -77,11 +77,6 @@
   let isolateMaskRegion = '';
   let isolateVisLast = '';
   let islandClipSig = '';
-  let islandWallSig = '';
-  let islandWallGen = 0;
-  let islandWallsNeedSettle = false;
-  let islandMotionKey = '';
-
 
   let customIsolateFeature = null;
   // OpenFreeMap 矢量水系 / 道路的图层 id（buildMapStyle 里由 AntiqueVectorPaint.overlayParts 生成）
@@ -94,8 +89,7 @@
     vectorCtl.applyToMap();
   }
   let vectorOverlayWidthSig = '';
-  let syncingFromMap = false; // 防止相机回写时循环
-  let hanCityLayer = null; // MapLibre custom layer 实例（含 setVisible）
+  let hanCityLayer = null; // MapLibre 城池点位控制器（含 setVisible）
   let terrainRising = false;
   let riseTimer = 0;
   function clearRiseTimer() {
@@ -122,7 +116,7 @@
   }
 
   function exportParams() {
-    // 导出结构与 preset-antique-default.json 对齐
+    // 导出结构与 presets/antique-default.json 对齐
     const out = {
       id: params.id || PRESET_ID,
       label: params.label || DEFAULT_PARAMS.label,
@@ -232,17 +226,6 @@
   // ============================================================
   // CSS 滤镜 & 叠层
   // ============================================================
-  function buildCssFilter() {
-    const c = params.css;
-    return (
-      'sepia(' + c.sepia + ') ' +
-      'saturate(' + c.saturate + ') ' +
-      'contrast(' + c.contrast + ') ' +
-      'brightness(' + c.brightness + ') ' +
-      'hue-rotate(' + c.hueRotate + 'deg)'
-    );
-  }
-
   function applyCssOverlays() {
     const filterEl = document.getElementById('map-canvas-filter');
     const warmEl = document.getElementById('warm-tint');
@@ -628,63 +611,13 @@
     return 'on:' + String(params.ui.regionIsolateId || '') + ':' + box + ':' + verts;
   }
 
-  function currentIslandWallSig() {
-    if (!isolateUsesIsland() || !map) return 'off';
-    const t = typeof map.getTerrain === 'function' ? map.getTerrain() : null;
-    const ex = t && t.exaggeration != null ? t.exaggeration : 0;
-    const z = typeof map.getZoom === 'function' ? map.getZoom() : 0;
-    const Island = window.AntiqueTerrainIsland;
-    const feat = currentIsolateFeature();
-    const merc =
-      Island && Island.clipMercatorBbox ? Island.clipMercatorBbox(map, feat) : null;
-    const box = merc
-      ? [merc.x0, merc.y0, merc.x1, merc.y1]
-          .map(function (n) { return Number(n).toFixed(4); })
-          .join(',')
-      : '';
-    const pitch = typeof map.getPitch === 'function' ? map.getPitch() : 0;
-    const bearing = typeof map.getBearing === 'function' ? map.getBearing() : 0;
-    return (
-      'on:' +
-      String(params.ui.regionIsolateId || '') +
-      ':' +
-      ex +
-      ':' +
-      box +
-      ':' +
-      (Math.round(z * 2) / 2) +
-      ':' +
-      Math.round(pitch) +
-      ':' +
-      Math.round(bearing)
-    );
-  }
-
   function scheduleIslandWalls(force) {
     const Island = window.AntiqueTerrainIsland;
     if (!Island || !map) return;
     void force;
-    islandWallGen += 1;
-    islandWallsNeedSettle = false;
     // FM-0903-14: mesh drop-down is the visible skirt. Overlay walls
-    // sit on the block top as a pale fence ? never sync them live.
-    // FM-0903-16: do not wait-idle + repaint on camera settle; overlay is gone.
+    // sit on the block top as a pale fence — never sync them live.
     Island.syncWalls(map, maplibregl, null);
-    islandWallSig = isolateUsesIsland() ? 'mesh-only' : 'off';
-  }
-
-  function islandMotionCheapKey() {
-    if (!map) return 'nomap';
-    const canvas = typeof map.getCanvas === 'function' ? map.getCanvas() : null;
-    return (
-      String(params.ui.regionIsolateId || '') +
-      ':' +
-      Math.floor(map.getZoom()) +
-      ':' +
-      ((canvas && canvas.clientWidth) || 0) +
-      'x' +
-      ((canvas && canvas.clientHeight) || 0)
-    );
   }
 
   function shouldApplyTerrainIsland() {
@@ -727,21 +660,15 @@
           if (window.__islandLast && window.__islandLast.ok === false) {
             return;
           }
-          islandWallsNeedSettle = false;
           Island.syncWalls(map, maplibregl, null);
           if (typeof map.setSky === 'function') map.setSky(Island.islandSky());
           if (wrap) wrap.classList.add('is-island');
           applyIslandVoidPaint();
           applyIslandSideColor();
           islandClipSig = clipSig;
-          islandMotionKey = islandMotionCheapKey();
         } else {
           window.__islandLast = Island.clearClip(map);
-          islandWallGen += 1;
-          islandWallsNeedSettle = false;
           Island.syncWalls(map, maplibregl, null);
-          islandWallSig = 'off';
-          islandMotionKey = '';
           if (wrap) wrap.classList.remove('is-island');
           applyIslandVoidPaint();
           if (typeof map.setSky === 'function') {
@@ -1223,11 +1150,6 @@
       applyIslandSideColor();
     } else {
       applyMapStyles();
-    }
-
-    // CSS 叠层始终同步
-    if (!key || key.indexOf('css.') !== 0) {
-      // map 样式也可能影响 summary
     }
 
     persist();
@@ -1886,7 +1808,6 @@
 
     // 用户交互同步相机到面板
     map.on('movestart', function (e) {
-      if (e && e.originalEvent) stopGlobeSpin();
       if (map.__antiqueMotionLod) return;
       if (e && e.originalEvent && window.AntiqueMapFx) {
         map.__antiqueUserDrag = true;
@@ -1904,11 +1825,6 @@
     });
 
     map.on('moveend', function () {
-      if (syncingFromMap) return;
-      if (globeSpinRaf) {
-        params.camera.bearing = round(map.getBearing(), 1);
-        return;
-      }
       const c = map.getCenter();
       params.camera.center = [round(c.lng, 4), round(c.lat, 4)];
       params.camera.zoom = round(map.getZoom(), 2);
@@ -1920,10 +1836,6 @@
         updateRegionIsolate();
       }
       if (isolateUsesIsland() && shouldApplyTerrainIsland()) applyTerrainIsland();
-      if (islandWallsNeedSettle && isolateUsesIsland()) {
-        islandWallsNeedSettle = false;
-        scheduleIslandWalls(true);
-      }
       if (map.__antiqueUserDrag && window.AntiqueMapFx) {
         map.__antiqueUserDrag = false;
         window.AntiqueMapFx.setMotionLod(map, false, { onChange: onMotionLodChange });
@@ -1940,7 +1852,7 @@
 
   /**
    * 多级城池点位（大/中/小城 + 关卡 + 驿站 + 牙帐）
-   * 仅加载 params.cities.dataFile（默认 assets/sample-sites.json）；失败回退内置
+   * 加载 params.cities.dataFile（默认 assets/sample-sites.json）
    */
   async function addHanCityLayer() {
     if (!map) return;
@@ -1990,15 +1902,13 @@
         }
       }
     } catch (e) {
-      console.info('[han-city-3d] ' + sitesUrl + ' 不可用，使用内置示例');
+      console.info('[han-city-3d] ' + sitesUrl + ' 不可用，跳过城池点位');
     }
 
     try {
       var halfKmGlobal =
         params.cities && params.cities.halfKm != null ? params.cities.halfKm : 18;
-      var cityList = cities || (window.HanCity3D.FALLBACK_CITIES || []).map(function (c) {
-        return normalizeSite(Object.assign({ tier: 'medium', modelType: 'commandery' }, c));
-      });
+      var cityList = cities || [];
 
       if (typeof window.HanCity3D.addExtrusionCities === 'function') {
         hanCityLayer = window.HanCity3D.addExtrusionCities(map, maplibregl, {
@@ -2006,18 +1916,8 @@
           halfKm: halfKmGlobal,
           visible: params.ui.showCities !== false,
         });
-      } else if (typeof window.THREE !== 'undefined') {
-        hanCityLayer = window.HanCity3D.createCustomLayer(maplibregl, window.THREE, {
-          id: 'han-city-3d',
-          cities: cityList,
-          visible: params.ui.showCities !== false,
-          palette: window.HanCity3D.DEFAULT_PALETTE,
-          visualScale: 80,
-          altitudeBoost: 400,
-        });
-        map.addLayer(hanCityLayer);
       } else {
-        console.warn('[han-city-3d] 无 extrusion 也无 THREE，跳过');
+        console.warn('[han-city-3d] addExtrusionCities 不可用，跳过');
         return;
       }
       updateCitiesVisibility();
@@ -2039,20 +1939,7 @@
   // Showcase：场景 / 投影 / 光照 / 主题
   // ============================================================
   let SHOW_SCENES = [];
-  let globeSpinRaf = 0;
   let lastMapCam = null;
-
-  function stopGlobeSpin() {
-    if (globeSpinRaf) cancelAnimationFrame(globeSpinRaf);
-    globeSpinRaf = 0;
-  }
-
-  function startGlobeSpin() {
-    // Idle spin used map.setBearing every animation frame. On globe that
-    // re-subdivides terrain + fills 60×/s and freezes the tab. Off until
-    // we have a cheap path (user can still drag the globe).
-    stopGlobeSpin();
-  }
 
   function syncViewModeUi() {
     const mode = params.ui.viewMode === 'globe' ? 'globe' : 'map';
@@ -2149,7 +2036,6 @@
       }
     } else {
       try { map.setMinZoom(MAP_MIN_ZOOM); } catch (e4) { /* ignore */ }
-      stopGlobeSpin();
       const zNow = map.getZoom();
       const leavingGlobe = cur === 'globe';
       if (opts.forceFrame || leavingGlobe || zNow < MAP_MIN_ZOOM) {
@@ -2234,7 +2120,6 @@
   function applyScene(id) {
     const scene = SHOW_SCENES.filter(function (s) { return s.id === id; })[0];
     if (!scene) return;
-    stopGlobeSpin();
     clearRiseTimer();
     params.ui.sceneId = id;
     if (scene.viewMode) params.ui.viewMode = scene.viewMode;
@@ -2292,7 +2177,6 @@
     }
     applyMapStylesNow();
     updateCitiesVisibility();
-    if (scene.spin && params.ui.viewMode === 'globe') startGlobeSpin();
     if (scene.rise && params.ui.viewMode !== 'globe') {
       const riseBtn = document.getElementById('btn-terrain-rise');
       if (riseBtn) {
@@ -2341,9 +2225,7 @@
       b.addEventListener('click', function () {
         const mode = b.getAttribute('data-mode');
         params.ui.viewMode = mode;
-        stopGlobeSpin();
         applyViewMode({ forceFrame: mode === 'globe' });
-        if (mode === 'globe' && params.ui.sceneId === 'globe') startGlobeSpin();
       });
     });
     const tunerBtn = document.getElementById('btn-tuner');
@@ -2395,7 +2277,7 @@
     if (!SHOW_SCENES.length) {
       SHOW_SCENES = [
         { id: 'china', title: '全国古卷', blurb: '倾角地形', camera: VIEW_CHINA, ui: { showWater: true, showCities: true } },
-        { id: 'globe', title: '地球·古卷', blurb: '球面', viewMode: 'globe', spin: true, camera: GLOBE_CAM, ui: { showCities: false } },
+        { id: 'globe', title: '地球·古卷', blurb: '球面', viewMode: 'globe', camera: GLOBE_CAM, ui: { showCities: false } },
       ];
     }
     renderSceneList();
@@ -2409,7 +2291,7 @@
     const hasLocal = !!localStorage.getItem(STORAGE_KEY);
     if (!hasLocal) {
       try {
-        const res = await fetch('preset-antique-default.json');
+        const res = await fetch('presets/antique-default.json');
         if (res.ok) {
           const preset = await res.json();
           params = mergeParams(DEFAULT_PARAMS, preset);

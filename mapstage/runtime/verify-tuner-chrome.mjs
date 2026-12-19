@@ -48,7 +48,7 @@ function parseRgb(cssColor) {
 // --- tokens: Studio wears the site's palette ---------------------------------------
 const studioVars = parseRootVars(readPageCss(tunerHtmlPath), 'tuner.css');
 const siteVars = parseRootVars(readFileSync(join(repo, 'site', 'assets', 'site.css'), 'utf8'), 'site.css');
-for (const k of ['--paper', '--paper-2', '--card', '--ink', '--ink-2', '--ink-3', '--rule', '--seal', '--seal-ink', '--water', '--gold']) {
+for (const k of ['--paper', '--paper-2', '--card', '--ink', '--ink-2', '--ink-3', '--rule', '--seal', '--seal-ink', '--gold']) {
   assert.ok(studioVars[k], 'tuner.css :root missing ' + k);
   assert.equal(studioVars[k], siteVars[k], k + ' must equal the site token');
 }

@@ -262,73 +262,15 @@ assert.equal(style.sources.landcoverFar.maxzoom, VP.LANDCOVER_NATIVE_MINZOOM);
 assert.equal(style.sources.landcoverFar.data.type, 'FeatureCollection');
 assert.deepEqual(style.sources.landcoverFar.data.features, []);
 assert.equal(style.layers.filter(function (l) { return l.id === 'vl-wood-far'; })[0].layout.visibility, 'none');
+assert.equal(VP.LANDCOVER_FAR_URL, undefined, 'deleted lowzoom landcover URL removed');
+assert.equal(VP.LANDCOVER_GLOBE_URL, undefined, 'deleted globe landcover URL removed');
 const globeStyle = VP.buildStyle({ paint: VP.DEFAULT_PAINT, farLandcover: 'globe' });
 assert.deepEqual(globeStyle.sources.landcoverFar.data.features, []);
 const fullStyle = VP.buildStyle({ paint: VP.DEFAULT_PAINT, farLandcover: 'full' });
-assert.match(String(fullStyle.sources.landcoverFar.data), /assets\/landcover-lowzoom\.geojson/);
-
-const globeFc = JSON.parse(readFileSync(join(here, 'landcover-globe.geojson'), 'utf8'));
-assert.ok(globeFc.features.length > 50, 'globe landcover too thin: ' + globeFc.features.length);
-const globeKinds = {};
-let globeVerts = 0;
-globeFc.features.forEach(function (feat) {
-  const k = (feat.properties && feat.properties.kind) || '?';
-  globeKinds[k] = (globeKinds[k] || 0) + 1;
-  const walk = function (c) {
-    if (typeof c[0] === 'number') return 1;
-    return c.reduce(function (n, x) { return n + walk(x); }, 0);
-  };
-  globeVerts += walk(feat.geometry.coordinates);
-});
-assert.ok(globeVerts < 80000, 'globe landcover still too dense: ' + globeVerts);
-assert.ok(globeKinds.forest > 0 && globeKinds.grassland > 0 && globeKinds.farmland > 0);
+assert.deepEqual(fullStyle.sources.landcoverFar.data.features, [], 'farLandcover stays empty FC compat source');
 assert.equal(globeStyle.sources.landcoverFar.tolerance, 0);
 assert.equal(globeStyle.sources.landcoverFar.buffer, 256);
 assert.equal(style.sources.landcoverFar.tolerance, 0);
-
-function globePointInRing(lng, lat, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const xi = ring[i][0];
-    const yi = ring[i][1];
-    const xj = ring[j][0];
-    const yj = ring[j][1];
-    const hit = ((yi > lat) !== (yj > lat)) &&
-      (lng < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-18) + xi);
-    if (hit) inside = !inside;
-  }
-  return inside;
-}
-function globeCoverKinds(lng, lat) {
-  const kinds = [];
-  globeFc.features.forEach(function (feat) {
-    const geom = feat.geometry;
-    if (!geom) return;
-    const polys = geom.type === 'Polygon' ? [geom.coordinates]
-      : geom.type === 'MultiPolygon' ? geom.coordinates : [];
-    polys.forEach(function (poly) {
-      if (poly && poly[0] && globePointInRing(lng, lat, poly[0])) {
-        kinds.push((feat.properties && feat.properties.kind) || '?');
-      }
-    });
-  });
-  return kinds;
-}
-assert.ok(globeCoverKinds(120.4, 23.5).length > 0, 'Taiwan west must stay filled on globe landcover');
-assert.ok(globeCoverKinds(121.5, 23.5).indexOf('forest') >= 0, 'Taiwan east forest missing on globe landcover');
-assert.ok(globeCoverKinds(118.1, 24.48).length > 0, 'Xiamen must stay filled on globe landcover');
-assert.ok(globeCoverKinds(109.7, 19.2).length > 0, 'Hainan must stay filled on globe landcover');
-
-const farFc = JSON.parse(readFileSync(join(here, 'landcover-lowzoom.geojson'), 'utf8'));
-assert.ok(farFc.features.length > 200, 'far landcover should be global, got ' + farFc.features.length);
-function firstLon(feat) {
-  let c = feat.geometry && feat.geometry.coordinates;
-  while (Array.isArray(c) && Array.isArray(c[0])) c = c[0];
-  return Array.isArray(c) ? c[0] : null;
-}
-const lons = farFc.features.map(firstLon).filter(function (v) { return typeof v === 'number'; });
-assert.ok(lons.some(function (v) { return v < 0; }), 'expected features west of Greenwich');
-assert.ok(lons.some(function (v) { return v > 140; }), 'expected features east of 140E');
 
 const woodFar = style.layers.filter(function (l) { return l.id === 'vl-wood-far'; })[0];
 assert.equal(woodFar.source, 'landcoverFar');
@@ -408,8 +350,8 @@ VP.setFarLandcover(map, 'globe');
 assert.equal(map.getLayoutProperty('vl-wood-far', 'visibility'), 'none');
 assert.deepEqual(map.sources[VP.SOURCE_FAR_ID].lastData.features, []);
 VP.setFarLandcover(map, 'full');
-assert.equal(map.getLayoutProperty('vl-wood-far', 'visibility'), 'visible');
-assert.equal(map.sources[VP.SOURCE_FAR_ID].lastData, VP.LANDCOVER_FAR_URL);
+assert.equal(map.getLayoutProperty('vl-wood-far', 'visibility'), 'none');
+assert.deepEqual(map.sources[VP.SOURCE_FAR_ID].lastData.features, []);
 VP.setFarLandcover(map, 'none');
 assert.equal(map.getLayoutProperty('vl-wood-far', 'visibility'), 'none');
 

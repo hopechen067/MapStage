@@ -37,6 +37,7 @@ try {
     'assets/site.css',
     'assets/md.js',
     'studio/index.html',
+    'studio/presets/antique-default.json',
     'studio/assets/mapstage-story.js',
     'studio/assets/vector-paint.js',
     'references/overview.md',

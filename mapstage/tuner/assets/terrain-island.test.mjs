@@ -1,26 +1,13 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
 
-const root = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(join(root, 'terrain-island.js'), 'utf8');
-const isolate = readFileSync(join(root, 'region-isolate.js'), 'utf8');
-const ctx = { console };
-ctx.window = ctx;
-ctx.globalThis = ctx;
-vm.runInNewContext(isolate + '\n' + src, ctx);
-
-const api = ctx.AntiqueTerrainIsland;
-let failed = 0;
-function check(name, cond) {
-  if (!cond) {
-    failed += 1;
-    console.error('FAIL', name);
-  } else {
-    console.log('OK  ', name);
-  }
-}
+const require = createRequire(import.meta.url);
+const here = dirname(fileURLToPath(import.meta.url));
+const api = require(join(here, 'terrain-island.js'));
 
 function lngLatFeature(lng, lat, d) {
   return {
@@ -45,7 +32,7 @@ function tileAt(lng, lat, z) {
   return {
     tileID: {
       canonical: {
-        z: z,
+        z,
         x: Math.floor(m[0] * scale),
         y: Math.floor(m[1] * scale),
       },
@@ -53,239 +40,313 @@ function tileAt(lng, lat, z) {
   };
 }
 
-const origin = api.lngLatToMercator(0, 0);
-check('mercator origin x=0.5', Math.abs(origin[0] - 0.5) < 1e-9);
-check('mercator origin y~0.5', Math.abs(origin[1] - 0.5) < 0.01);
+// ── Mercator & bbox ──
+{
+  const origin = api.lngLatToMercator(0, 0);
+  assert.ok(Math.abs(origin[0] - 0.5) < 1e-9);
+  assert.ok(Math.abs(origin[1] - 0.5) < 1e-9);
+  const back = api.mercatorToLngLat(...api.lngLatToMercator(116.4, 39.9));
+  assert.ok(Math.abs(back[0] - 116.4) < 1e-9);
+  assert.ok(Math.abs(back[1] - 39.9) < 1e-9);
 
-const beijing = lngLatFeature(116.4, 39.9, 0.4);
-const box = api.mercatorBbox(beijing);
-check('mercator bbox', !!(box && box.x1 > box.x0 && box.y1 > box.y0));
+  const beijing = lngLatFeature(116.4, 39.9, 0.4);
+  const box = api.mercatorBbox(beijing);
+  assert.ok(box && box.x1 > box.x0 && box.y1 > box.y0);
+  assert.equal(api.featureFitsClipTexture({ getZoom: () => 8.2 }, beijing), true);
+  assert.equal(api.featureFitsClipTexture({ getZoom: () => 14 }, beijing), false);
 
-const insideTile = tileAt(116.4, 39.9, 6);
-check('tile intersects region', api.tileIntersectsMerc(insideTile, box));
-
-const farTile = { tileID: { canonical: { z: 6, x: 1, y: 1 } } };
-check('far tile skipped', !api.tileIntersectsMerc(farTile, box));
-
-ctx.__antiqueTerrainClip = { enabled: true, merc: box };
-const filtered = api.filterTiles([insideTile, farTile]);
-check('filterTiles keeps interior', filtered.length === 1 && filtered[0] === insideTile);
-check(
-  'beijing-scale island fits one clip texture at z8',
-  typeof api.featureFitsClipTexture === 'function' &&
-    api.featureFitsClipTexture({ getZoom: function () { return 8.2; } }, beijing)
-);
-
-const longRing = [];
-for (let i = 0; i < 2000; i++) longRing.push([100 + i * 0.01, 36]);
-longRing.push(longRing[0]);
-const capped = api.densifyRing(longRing, 0.12);
-check('densify caps long rings', capped.length <= api.WALL_MAX_POINTS + 1);
-check('capped ring stays closed', capped[0][0] === capped[capped.length - 1][0]);
-
-const shortRing = [
-  [100, 36],
-  [100.2, 36],
-  [100.2, 36.2],
-  [100, 36.2],
-  [100, 36],
-];
-const dense = api.densifyRing(shortRing, 0.12);
-check('short ring densifies or keeps shape', dense.length >= shortRing.length - 1);
-
-check('wall step shrinks with zoom', api.wallStepDegForZoom(10) < api.wallStepDegForZoom(4));
-
-const longEdge = [
-  [100, 36],
-  [104, 36],
-];
-const denseFine = api.densifyRing(longEdge, 0.02);
-const denseCoarse = api.densifyRing(longEdge, 0.12);
-check('densify a long edge at 0.02° has many more points than at 0.12°', denseFine.length > denseCoarse.length);
-
-const sparseGapped = [];
-for (let i = 0; i < 799; i++) sparseGapped.push([100 + i * 0.02, 36]);
-const gapFrom = sparseGapped[sparseGapped.length - 1][0];
-sparseGapped.push([gapFrom + 2, 36]);
-sparseGapped.push(sparseGapped[0]);
-const densifiedSparse = api.densifyRing(sparseGapped, 0.02);
-check('early-long-ring is densified not merely strided', densifiedSparse.length > sparseGapped.length);
-let insertedInGap = false;
-for (let i = 0; i < densifiedSparse.length - 1; i++) {
-  const x0 = densifiedSparse[i][0];
-  const x1 = densifiedSparse[i + 1][0];
-  if (x0 > gapFrom + 0.01 && x1 < gapFrom + 2 - 0.01) insertedInGap = true;
-}
-check('2° gap in 800-point ring received inserted vertices', insertedInGap);
-
-check('wall step tightens with zoom', api.wallStepDegForZoom(10) < api.wallStepDegForZoom(4));
-check('close-up step is finer than 200m', api.wallStepDegForZoom(12) < 0.002);
-const edgeA = [
-  [100, 36],
-  [102, 36],
-];
-const coarse = api.densifyRing(edgeA, 0.12, 2000);
-const fine = api.densifyRing(edgeA, 0.02, 2000);
-check('finer step inserts more wall verts', fine.length > coarse.length + 20);
-
-const sparseGap = [];
-for (let i = 0; i < 800; i++) sparseGap.push([100 + i * 0.002, 36]);
-sparseGap.push([104, 36]);
-sparseGap.push(sparseGap[0]);
-const gapped = api.densifyRing(sparseGap, 0.02, 2000);
-check('long chord on a long ring is still subdivided', gapped.length > 900);
-
-const chinaLike = [];
-for (let i = 0; i < 2000; i++) {
-  const t = (i / 2000) * Math.PI * 2;
-  chinaLike.push([104 + 18 * Math.cos(t), 36 + 12 * Math.sin(t)]);
-}
-chinaLike.push(chinaLike[0]);
-const resampled = api.densifyRing(chinaLike, 0.02, 1600);
-let maxD = 0;
-for (let i = 0; i < resampled.length - 1; i++) {
-  const dx = resampled[i + 1][0] - resampled[i][0];
-  const dy = resampled[i + 1][1] - resampled[i][1];
-  const d = Math.hypot(dx, dy);
-  if (d > maxD) maxD = d;
-}
-check('capped densify has no continent-scale chord', maxD < 2);
-
-const grid = [
-  [1, 1, 0],
-  [1, 1, 0],
-  [1, 1, 0],
-];
-const segs = api.meshCrossingsFromGrid(grid, 0, 0, 1, 2);
-check('straddling column emits wall segments', segs.length >= 2);
-let maxSeg = 0;
-for (let i = 0; i < segs.length; i++) {
-  const dx = segs[i][1][0] - segs[i][0][0];
-  const dy = segs[i][1][1] - segs[i][0][1];
-  maxSeg = Math.max(maxSeg, Math.hypot(dx, dy));
-}
-check('grid wall segments stay on one cell', maxSeg < 0.8);
-const midX = segs[0][0][0];
-check('contour sits on the in/out grid edge', midX > 0.4 && midX < 0.9);
-check('capped densify stays closed', resampled[0][0] === resampled[resampled.length - 1][0]);
-
-const closeMerc = api.clipMercatorBbox(
-  {
-    getZoom: function () { return 11; },
-    getBounds: function () {
-      return {
-        getWest: function () { return 116.2; },
-        getEast: function () { return 116.6; },
-        getSouth: function () { return 39.7; },
-        getNorth: function () { return 40.1; },
-      };
+  const closeMerc = api.clipMercatorBbox(
+    {
+      getZoom: () => 11,
+      getBounds: () => ({
+        getWest: () => 116.2,
+        getEast: () => 116.6,
+        getSouth: () => 39.7,
+        getNorth: () => 40.1,
+      }),
     },
-  },
-  beijing
-);
-check(
-  'zoomed clip bbox tighter than province bbox',
-  closeMerc && box && closeMerc.x1 - closeMerc.x0 < box.x1 - box.x0
-);
+    beijing
+  );
+  assert.ok(closeMerc && closeMerc.x1 - closeMerc.x0 < box.x1 - box.x0, 'zoomed clip bbox tighter than province bbox');
 
-const wide = lngLatFeature(116.4, 40.2, 4);
-const wideBox = api.mercatorBbox(wide);
-const pitchedClose = api.clipMercatorBbox(
-  {
-    getZoom: function () { return 10.6; },
-    getPitch: function () { return 62; },
-    getCenter: function () { return { lng: 116.4, lat: 39.5 }; },
-    getCanvas: function () { return { clientWidth: 1400, clientHeight: 800 }; },
-    getBounds: function () {
-      return {
-        getWest: function () { return 70; },
-        getEast: function () { return 140; },
-        getSouth: function () { return 15; },
-        getNorth: function () { return 55; },
-      };
+  const wide = lngLatFeature(116.4, 40.2, 4);
+  const wideBox = api.mercatorBbox(wide);
+  const pitchedClose = api.clipMercatorBbox(
+    {
+      getZoom: () => 10.6,
+      getPitch: () => 62,
+      getCenter: () => ({ lng: 116.4, lat: 39.5 }),
+      getCanvas: () => ({ clientWidth: 1400, clientHeight: 800 }),
+      getBounds: () => ({
+        getWest: () => 70,
+        getEast: () => 140,
+        getSouth: () => 15,
+        getNorth: () => 55,
+      }),
     },
-  },
-  wide
-);
-check(
-  'pitched close-up clip ignores horizon-sized bounds',
-  pitchedClose && wideBox && pitchedClose.x1 - pitchedClose.x0 < (wideBox.x1 - wideBox.x0) * 0.55
-);
+    wide
+  );
+  assert.ok(
+    pitchedClose && pitchedClose.x1 - pitchedClose.x0 < (wideBox.x1 - wideBox.x0) * 0.55,
+    'pitched close-up clip ignores horizon-sized bounds'
+  );
+}
 
-const slab = api.wallSlab(800, 4200);
-check('wall slab stays plaque-scale', slab >= 900 && slab <= 6400);
-check('china-scale slab caps below 7km', api.wallSlab(0, 6000, 4200) <= 6400);
-check('city-scale slab has a floor', api.wallSlab(40, 120, 80) >= 900);
+// ── Tile SAT filtering ──
+{
+  const beijing = lngLatFeature(116.4, 39.9, 0.4);
+  const box = api.mercatorBbox(beijing);
+  const insideTile = tileAt(116.4, 39.9, 6);
+  const farTile = { tileID: { canonical: { z: 6, x: 1, y: 1 } } };
+  assert.equal(api.tileIntersectsMerc(insideTile, box), true);
+  assert.equal(api.tileIntersectsMerc(farTile, box), false);
 
-const chinaWall = api.ringWallRuns(chinaLike, null, 0.08, 1600);
-let wallMax = 0;
-for (let r = 0; r < chinaWall.length; r++) {
-  const run = chinaWall[r];
-  for (let i = 0; i < run.length - 1; i++) {
-    const dx = run[i + 1][0] - run[i][0];
-    const dy = run[i + 1][1] - run[i][1];
-    const d = Math.hypot(dx, dy);
-    if (d > wallMax) wallMax = d;
+  // Build an 8x8 clip image where ONLY the top-left 2x2 pixels are inside (red=255)
+  const w = 8;
+  const h = 8;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < 2; y++) {
+    for (let x = 0; x < 2; x++) {
+      data[(y * w + x) * 4] = 255;
+    }
   }
+  const quadMerc = { x0: 0.5, y0: 0.25, x1: 0.75, y1: 0.5 };
+  globalThis.__antiqueTerrainClip = {
+    enabled: true,
+    merc: quadMerc,
+    _image: { width: w, height: h, data },
+  };
+  // z=3 tiles inside [0.5..0.75] x [0.25..0.5]:
+  // (4, 2) covers [0.5..0.625] x [0.25..0.375] -> hits top-left inside pixels
+  // (5, 3) covers [0.625..0.75] x [0.375..0.5] -> inside bbox, but 0 red pixels -> culled by SAT!
+  const hitTile = { tileID: { canonical: { z: 3, x: 4, y: 2 } } };
+  const emptyCornerTile = { tileID: { canonical: { z: 3, x: 5, y: 3 } } };
+  assert.equal(api.tileHitsClip(hitTile), true, 'SAT keeps tile overlapping inside texels');
+  assert.equal(api.tileHitsClip(emptyCornerTile), false, 'SAT culls bbox-intersecting tile with zero inside texels');
+  assert.deepEqual(api.filterTiles([hitTile, emptyCornerTile, farTile]), [hitTile]);
+  globalThis.__antiqueTerrainClip.enabled = false;
 }
-check('ring wall has no continent-scale chord', wallMax < 2);
-check('ring wall emits at least one run', chinaWall.length >= 1);
-const patched = [
-  { alt: 1200 },
-  { alt: 0 },
-  { alt: 1300 },
-  { alt: 1250 },
-];
-const filled = api.fillSampleAlts(patched);
-check('fillSampleAlts reports inland min', filled.min > 200);
-check('missing 0-alt filled from neighbors', patched[1].alt > 200);
-check('clip texture uses LINEAR', src.includes('TEXTURE_MAG_FILTER, gl.LINEAR'));
-check('clip texture not NEAREST mag', !/TEXTURE_MAG_FILTER, gl\.NEAREST/.test(src));
-check('island mesh stays on official 128', /var MESH_ISLAND = 128;/.test(src));
-check('island mesh is not 256', !/var MESH_ISLAND = 256;/.test(src));
-check('outside verts drop', src.includes('dropMetersForMap') && src.includes('clip.drop = drop'));
-check(
-  'beijing overview drop is a thick slab',
-  api.dropMetersForMap({ getZoom: function () { return 7.15; } }, beijing) > 20000
-);
-check(
-  'close-up drop is not a tower',
-  api.dropMetersForMap({ getZoom: function () { return 11; } }, beijing) <= 40000
-);
-check(
-  'china overview drop is hundreds of km',
-  api.dropMetersForMap({ getZoom: function () { return 3.85; } }, lngLatFeature(104, 36, 18)) > 80000
-);
-check(
-  'rim skirt is same-loop drop not a snapped extra tessellation',
-  src.includes('bottom = top dropped') && src.includes('function densifyProjected')
-);
-check('rim does not collinear-merge', src.includes('Never drop collinear points'));
-check('clip G paints water-facing rim', src.includes('paintClipWater') && src.includes('inChinaSeas'));
-check('UV 0 is top rim', api.strataUv(0, 12000) === 0);
-check('UV 1 is skirt bottom', api.strataUv(12000, 12000) === 1);
-check('bay vs inland palettes differ', api.strataRgb(0.05, true)[1] !== api.strataRgb(0.05, false)[1]);
-check('Shandong bay is water rim', api.isRimWaterLngLat(121.4, 36.8) === true);
-check('Gansu inland is land rim', api.isRimWaterLngLat(103.7, 37.9) === false);
-check('B>R satellite water is not counted as rock', api.classifyWallRgb(38, 44, 62, true) === 'blue-gray');
-const bayWall = api.rasterWallColumn(1000, true);
-check(
-  'bay wall raster is mud/clay/rock at ~15/25/60',
-  bayWall.order.join(',') === 'mud,clay,rock' &&
-    Math.abs(bayWall.pct.mud - 15) < 2 &&
-    Math.abs(bayWall.pct.clay - 25) < 2 &&
-    Math.abs(bayWall.pct.rock - 60) < 2 &&
-    bayWall.pct['blue-gray'] === 0
-);
-const inlandWall = api.rasterWallColumn(1000, false);
-check(
-  'inland wall raster stays 10/20/70 residual/weathered/rock',
-  inlandWall.order.join(',') === 'residual,weathered,rock' &&
-    Math.abs(inlandWall.pct.residual - 10) < 2 &&
-    Math.abs(inlandWall.pct.weathered - 20) < 2 &&
-    Math.abs(inlandWall.pct.rock - 70) < 2
-);
-check('overlay reconstructs shade as affine * clip.w', src.includes('v_shade_w=a_shade*gl_Position.w'));
 
-if (failed) process.exit(1);
+// ── Drop depth & strata / water-channel logic ──
+{
+  const beijing = lngLatFeature(116.4, 39.9, 0.4);
+  assert.ok(api.dropMetersForMap({ getZoom: () => 7.15 }, beijing) > 20000);
+  assert.ok(api.dropMetersForMap({ getZoom: () => 11 }, beijing) <= 40000);
+  assert.ok(api.dropMetersForMap({ getZoom: () => 3.85 }, lngLatFeature(104, 36, 18)) > 80000);
+
+  assert.equal(api.strataUv(0, 12000), 0);
+  assert.equal(api.strataUv(12000, 12000), 1);
+  assert.notEqual(api.strataRgb(0.05, true)[1], api.strataRgb(0.05, false)[1]);
+  assert.equal(api.isRimWaterLngLat(121.4, 36.8), true, 'Shandong bay is water rim');
+  assert.equal(api.isRimWaterLngLat(103.7, 37.9), false, 'Gansu inland is land rim');
+
+  // Sample 1000 vertical UV steps via strataRgb to verify 15/25/60 bay & 10/20/70 inland proportions
+  function sampleStrataBands(water) {
+    const palette = water
+      ? [['mud', 61, 83, 72], ['clay', 166, 124, 82], ['rock', 58, 46, 36]]
+      : [['residual', 196, 160, 106], ['weathered', 139, 115, 85], ['rock', 58, 46, 36]];
+    const counts = {};
+    const order = [];
+    let last = '';
+    for (let i = 0; i < 1000; i++) {
+      const [r, g, b] = api.strataRgb((i + 0.5) / 1000, water).map((v) => Math.round(v * 255));
+      const hit = palette.find(([, pr, pg, pb]) => r === pr && g === pg && b === pb);
+      const name = hit ? hit[0] : 'other';
+      counts[name] = (counts[name] || 0) + 1;
+      if (name !== last) { order.push(name); last = name; }
+    }
+    return { counts, order };
+  }
+  const bayWall = sampleStrataBands(true);
+  assert.deepEqual(bayWall.order, ['mud', 'clay', 'rock']);
+  assert.equal(bayWall.counts.mud, 150);
+  assert.equal(bayWall.counts.clay, 250);
+  assert.equal(bayWall.counts.rock, 600);
+
+  const inlandWall = sampleStrataBands(false);
+  assert.deepEqual(inlandWall.order, ['residual', 'weathered', 'rock']);
+  assert.equal(inlandWall.counts.residual, 100);
+  assert.equal(inlandWall.counts.weathered, 200);
+  assert.equal(inlandWall.counts.rock, 700);
+
+  // paintClipWater marks sea pixels in green channel and clears inland windows
+  const seaMerc = {
+    x0: api.lngLatToMercator(120, 38)[0],
+    y0: api.lngLatToMercator(120, 38)[1],
+    x1: api.lngLatToMercator(123, 35)[0],
+    y1: api.lngLatToMercator(123, 35)[1],
+  };
+  const seaImg = { width: 4, height: 4, data: new Uint8ClampedArray(4 * 4 * 4) };
+  api.paintClipWater(seaImg, seaMerc);
+  let seaMarked = 0;
+  for (let i = 0; i < 16; i++) if (seaImg.data[i * 4 + 1] === 255) seaMarked++;
+  assert.ok(seaMarked > 0, 'sea window marks green water channel');
+
+  const inlandMerc = {
+    x0: api.lngLatToMercator(95, 42)[0],
+    y0: api.lngLatToMercator(95, 42)[1],
+    x1: api.lngLatToMercator(102, 36)[0],
+    y1: api.lngLatToMercator(102, 36)[1],
+  };
+  const inlandImg = { width: 4, height: 4, data: new Uint8ClampedArray(4 * 4 * 4).fill(255) };
+  api.paintClipWater(inlandImg, inlandMerc);
+  for (let i = 0; i < 16; i++) assert.equal(inlandImg.data[i * 4 + 1], 0, 'inland window clears green channel');
+
+  const sky = api.islandSky();
+  assert.equal(sky['fog-color'], api.VOID);
+  assert.equal(api.PAPER, api.VOID);
+}
+
+// ── WebGL uploadTexture state save/restore + setClip / clearClip / remove cleanup + syncWalls ──
+{
+  const isolateSrc = readFileSync(join(here, 'region-isolate.js'), 'utf8');
+  const islandSrc = readFileSync(join(here, 'terrain-island.js'), 'utf8');
+  const ctx = { console };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  ctx.__ANTIQUE_TERRAIN_CLIP_PATCH = true;
+  ctx.document = {
+    createElement() {
+      return {
+        width: 0,
+        height: 0,
+        getContext() {
+          return {
+            fillStyle: '',
+            fillRect() {},
+            beginPath() {},
+            moveTo() {},
+            lineTo() {},
+            closePath() {},
+            fill() {},
+            getImageData(_x, _y, w, h) {
+              return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+            },
+          };
+        },
+      };
+    },
+  };
+  vm.runInNewContext(isolateSrc + '\n' + islandSrc, ctx);
+  const Island = ctx.AntiqueTerrainIsland;
+  assert.equal(Island.patched(), true);
+
+  const prevTex = { id: 'prev-tex' };
+  const deleted = [];
+  let flipState = true;
+  let boundTex = prevTex;
+  let flipDuringUpload = null;
+  let magFilter = null;
+  let texSeq = 0;
+  function makeMockGl(throwOnUpload = false) {
+    return {
+      TEXTURE_2D: 0x0de1,
+      TEXTURE_BINDING_2D: 0x8069,
+      UNPACK_FLIP_Y_WEBGL: 0x9240,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      LINEAR: 0x2601,
+      CLAMP_TO_EDGE: 0x812f,
+      RGBA: 0x1908,
+      UNSIGNED_BYTE: 0x1401,
+      getParameter(p) {
+        if (p === this.TEXTURE_BINDING_2D) return boundTex;
+        if (p === this.UNPACK_FLIP_Y_WEBGL) return flipState;
+        return null;
+      },
+      createTexture() { return { id: 'tex-' + (++texSeq) }; },
+      bindTexture(_target, t) { boundTex = t; },
+      pixelStorei(p, v) { if (p === this.UNPACK_FLIP_Y_WEBGL) flipState = v; },
+      texParameteri(_t, p, v) { if (p === this.TEXTURE_MAG_FILTER) magFilter = v; },
+      texImage2D() {
+        flipDuringUpload = flipState;
+        if (throwOnUpload) throw new Error('upload failed');
+      },
+      deleteTexture(t) { deleted.push(t); },
+    };
+  }
+
+  const gl = makeMockGl(false);
+  const uploaded = Island.uploadTexture(gl, { width: 4, height: 4 });
+  assert.ok(uploaded);
+  assert.equal(magFilter, gl.LINEAR, 'clip texture uses LINEAR mag filter');
+  assert.equal(flipDuringUpload, 0, 'UNPACK_FLIP_Y_WEBGL set to 0 during upload');
+  assert.equal(flipState, true, 'UNPACK_FLIP_Y_WEBGL restored after upload');
+  assert.equal(boundTex, prevTex, 'TEXTURE_2D binding restored after upload');
+
+  const glThrow = makeMockGl(true);
+  assert.throws(() => Island.uploadTexture(glThrow, { width: 4, height: 4 }), /upload failed/);
+  assert.equal(flipState, true, 'UNPACK_FLIP_Y_WEBGL restored on error');
+  assert.equal(boundTex, prevTex, 'TEXTURE_2D binding restored on error');
+  assert.equal(deleted.length, 1, 'failed texture deleted on error');
+
+  // setClip -> repeated setClip -> map 'remove' cleanup
+  deleted.length = 0;
+  const feat = lngLatFeature(116, 40, 1);
+  function makeMockMap(glCtx) {
+    let removeHandlers = [];
+    let repaints = 0;
+    let hasWall = false;
+    let removedLayers = [];
+    return {
+      painter: { context: { gl: glCtx } },
+      getZoom: () => 6,
+      getPitch: () => 20,
+      getCenter: () => ({ lng: 116, lat: 40 }),
+      getCanvas: () => ({ clientWidth: 1280, clientHeight: 720 }),
+      once(ev, fn) { if (ev === 'remove') removeHandlers.push(fn); },
+      off(ev, fn) { if (ev === 'remove') removeHandlers = removeHandlers.filter((f) => f !== fn); },
+      emitRemove() { const list = removeHandlers.splice(0); list.forEach((fn) => fn()); },
+      removeListenerCount: () => removeHandlers.length,
+      triggerRepaint() { repaints++; },
+      repaints: () => repaints,
+      getLayer(id) { return hasWall && id === Island.WALL_LAYER_ID ? { id } : null; },
+      removeLayer(id) { if (id === Island.WALL_LAYER_ID) { hasWall = false; removedLayers.push(id); } },
+      setHasWall(v) { hasWall = v; },
+      removedLayers: () => removedLayers,
+    };
+  }
+
+  const map1 = makeMockMap(gl);
+  const r1 = Island.setClip(map1, feat);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.enabled, true);
+  assert.equal(map1.removeListenerCount(), 1);
+  // Repeated setClip skips re-upload and never duplicates remove hook
+  const r2 = Island.setClip(map1, feat);
+  assert.equal(r2.skipped, true);
+  assert.equal(map1.removeListenerCount(), 1);
+  Island.setClip(map1, feat, { force: true });
+  assert.equal(map1.removeListenerCount(), 1);
+
+  const activeTex = ctx.__antiqueTerrainClip.texture;
+  assert.ok(activeTex && ctx.__antiqueTerrainClip._image);
+  // Trigger map removal without explicit clearClip(map1)
+  map1.emitRemove();
+  assert.equal(ctx.__antiqueTerrainClip.enabled, false);
+  assert.equal(ctx.__antiqueTerrainClip.texture, null);
+  assert.equal(ctx.__antiqueTerrainClip._image, null);
+  assert.equal(ctx.__antiqueTerrainClip._sat, null);
+  assert.ok(deleted.includes(activeTex), 'remove hook deletes GPU texture');
+
+  // Explicit clearClip unbinds remove hook and cleans state
+  Island.setClip(map1, feat);
+  assert.equal(map1.removeListenerCount(), 1);
+  const cleared = Island.clearClip(map1);
+  assert.deepEqual(Object.assign({}, cleared), { ok: true, enabled: false });
+  assert.equal(map1.removeListenerCount(), 0);
+  assert.equal(ctx.__antiqueTerrainClip.texture, null);
+
+  // syncWalls is remove-only: skips repaint if absent, removes & repaints if present
+  const beforeRepaints = map1.repaints();
+  Island.syncWalls(map1);
+  assert.equal(map1.repaints(), beforeRepaints, 'syncWalls skips repaint when wall already absent');
+  map1.setHasWall(true);
+  Island.syncWalls(map1);
+  assert.deepEqual(map1.removedLayers(), [Island.WALL_LAYER_ID]);
+  assert.equal(map1.repaints(), beforeRepaints + 1, 'syncWalls removes stale wall layer and repaints');
+}
+
 console.log('terrain-island tests passed');

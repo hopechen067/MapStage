@@ -15,7 +15,6 @@
   'use strict';
 
   var QUANTIZE = 0.05;
-  var L3_LAYER = 'river-l3';
 
   function quantizeTerrain(value) {
     var v = Number(value);
@@ -318,10 +317,10 @@
 
   function setMotionLod(map, moving, opts) {
     opts = opts || {};
-    var l3 = opts.l3LayerId || L3_LAYER;
+    var l3 = opts.l3LayerId || null;
     moving = !!moving;
     map.__antiqueMotionLod = moving;
-    if (typeof map.getLayer === 'function' && map.getLayer(l3)) {
+    if (l3 && typeof map.getLayer === 'function' && map.getLayer(l3)) {
       if (moving) {
         try {
           if (map.__antiqueL3Vis == null) {
@@ -603,12 +602,6 @@
     };
   }
 
-  function setCityContinuousRepaint(layer, on) {
-    if (!layer || typeof layer.setContinuousRepaint !== 'function') return false;
-    layer.setContinuousRepaint(!!on);
-    return true;
-  }
-
   return {
     QUANTIZE: QUANTIZE,
     quantizeTerrain: quantizeTerrain,
@@ -634,7 +627,6 @@
     setMotionLod: setMotionLod,
     precacheViewports: precacheViewports,
     samplePath: samplePath,
-    setCityContinuousRepaint: setCityContinuousRepaint,
     readView: readView,
     cameraToOpts: cameraToOpts,
   };

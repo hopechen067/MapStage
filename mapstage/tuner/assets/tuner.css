@@ -10,7 +10,6 @@
   --rule: #ddd2bf;
   --seal: #b3332a;
   --seal-ink: #fff7ee;
-  --water: #2e5f6e;
   --gold: #9a6b2c;
   --shadow: 0 1px 2px rgba(36, 27, 20, 0.06), 0 8px 24px rgba(36, 27, 20, 0.12);
   --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
@@ -34,7 +33,6 @@
     --rule: #3a3229;
     --seal: #d2564a;
     --seal-ink: #1a0f0b;
-    --water: #7fb2bf;
     --gold: #d6a85e;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
@@ -51,7 +49,6 @@
   --rule: #3a3229;
   --seal: #d2564a;
   --seal-ink: #1a0f0b;
-  --water: #7fb2bf;
   --gold: #d6a85e;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
   color-scheme: dark;
@@ -344,38 +341,6 @@ select.btn-select {
   border-radius: 4px;
 }
 
-/* 河流名称：无底无框，字号略小于城池，不抢视线 */
-.river-label {
-  font: 500 11px/1.15 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  color: #9ec4d0;
-  white-space: nowrap;
-  pointer-events: none;
-  letter-spacing: 0.04em;
-  text-shadow: 0 0 3px rgba(232, 214, 176, 0.85), 0 0 6px rgba(232, 214, 176, 0.45), 0 1px 0 rgba(255, 248, 230, 0.35);
-  user-select: none;
-  opacity: 0.88;
-}
-.river-label.tier-main { font-size: 11px; font-weight: 500; color: #a8cdd8; }
-.river-label.tier-side { font-size: 10px; color: #93b8c4; opacity: 0.8; }
-
-/* 主湖名称：同样无底，略偏水色 */
-.lake-label {
-  font: 500 11px/1.15 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  color: #8ebfd0;
-  white-space: nowrap;
-  pointer-events: none;
-  letter-spacing: 0.05em;
-  text-shadow: 0 0 3px rgba(232, 214, 176, 0.85), 0 0 6px rgba(232, 214, 176, 0.45), 0 1px 0 rgba(255, 248, 230, 0.35);
-  user-select: none;
-  opacity: 0.9;
-}
-.lake-label.tier-main { font-size: 11px; font-weight: 500; color: #8ebfd0; }
-.lake-label.tier-side { display: none; /* 仅主湖 */ }
-
-/* 拖镜/飞镜时藏 HTML 河湖名，idle 观感不变，少一层每帧合成 */
-.maplibregl-map.antique-lod-labels .river-label,
-.maplibregl-map.antique-lod-labels .lake-label { visibility: hidden; }
-
 .maplibregl-ctrl-attrib {
   font-size: 10px !important;
   background: color-mix(in srgb, var(--paper) 80%, transparent) !important;
@@ -519,29 +484,18 @@ details.group > summary::before {
 details.group[open] > summary::before { transform: rotate(90deg); }
 details.group > summary:hover { background: var(--paper-2); }
 .group-body {
-  padding: 4px 12px 14px;
+  padding: 12px 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   border-top: 1px solid var(--rule);
-  padding-top: 12px;
 }
 
 /* 控件行 */
-.ctrl { display: flex; flex-direction: column; gap: 4px; }
+.ctrl, .field-range { display: flex; flex-direction: column; gap: 4px; }
 .ctrl-row { display: flex; align-items: center; gap: 8px; }
-.ctrl label { font-size: 12px; color: var(--ink-2); flex: 1; min-width: 0; }
-.ctrl .val {
-  font: 12px var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-  min-width: 48px;
-  text-align: right;
-}
-
-.field-range { display: flex; flex-direction: column; gap: 4px; }
-.field-range label { font-size: 12px; color: var(--ink-2); flex: 1; min-width: 0; }
-.field-range .val {
+.ctrl label, .field-range label { font-size: 12px; color: var(--ink-2); flex: 1; min-width: 0; }
+.ctrl .val, .field-range .val {
   font: 12px var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -609,8 +563,7 @@ input[type="color"] {
 }
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
 input[type="color"]::-webkit-color-swatch { border: none; border-radius: 2px; }
-input[type="text"].hex,
-input[type="text"].num {
+input[type="text"].hex {
   width: 78px;
   background: var(--paper);
   border: 1px solid var(--rule);
@@ -620,8 +573,7 @@ input[type="text"].num {
   padding: 3px 6px;
   outline: none;
 }
-input[type="text"].hex:focus,
-input[type="text"].num:focus { border-color: var(--ink-3); }
+input[type="text"].hex:focus { border-color: var(--ink-3); }
 
 .rgba-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rgba-row .alpha-wrap { flex: 1; min-width: 100px; display: flex; align-items: center; gap: 6px; }

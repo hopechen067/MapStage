@@ -2,6 +2,11 @@
  * Default tile config for the public tuner.
  * Basemap: EOX Sentinel-2 cloudless (public WMTS demo; follow EOX terms).
  * For other basemaps, use map-tiles.config.local.js (gitignored).
+ *
+ * Optional comparison image for Studio「参考图」pip / split view
+ * (stays hidden unless set in map-tiles.config.local.js):
+ *   window.MAPSTAGE_REF_SRC = 'my-reference.jpg';
+ *   window.MAPSTAGE_REF_LABEL = '参考图 · 手绘古地图';
  */
 window.MAP_TILE_CONFIG = {
   satellite: {
@@ -25,6 +30,8 @@ window.MAP_TILE_CONFIG = {
     ],
     tileSize: 256,
     maxzoom: 15,
+    // Optional: hillshade + color-relief LOD (default 12). Mesh still uses maxzoom.
+    // visualMaxzoom: 12,
     encoding: 'terrarium',
     attribution: '© AWS Terrain Tiles (Terrarium)',
     sourceId: 'terrain',

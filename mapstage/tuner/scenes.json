@@ -9,21 +9,21 @@
       "viewMode": "globe",
       "spin": true,
       "camera": { "center": [104.0, 35.5], "zoom": 1.9, "pitch": 16, "bearing": 18 },
-      "ui": { "showWater": true, "showCities": false, "showRegionIsolate": false, "showRiverLabels": true }
+      "ui": { "showWater": true, "showCities": false, "showRegionIsolate": false }
     },
     {
       "id": "china",
       "title": "全国古卷",
       "blurb": "倾角地形默认镜头",
       "camera": { "center": [104.0, 35.5], "zoom": 4.2, "pitch": 28, "bearing": 0 },
-      "ui": { "showWater": true, "showCities": true, "showRegionIsolate": false, "showRiverLabels": true }
+      "ui": { "showWater": true, "showCities": true, "showRegionIsolate": false }
     },
     {
       "id": "isolate-china",
       "title": "拆出·中国",
       "blurb": "羊皮纸蒙版剪影",
       "isolateId": "china",
-      "ui": { "showWater": true, "showCities": true, "showRegionIsolate": true, "showRiverLabels": true }
+      "ui": { "showWater": true, "showCities": true, "showRegionIsolate": true }
     },
     {
       "id": "hexi",
@@ -32,14 +32,14 @@
       "viewMode": "map",
       "isolateId": "gansu",
       "rise": true,
-      "ui": { "showWater": true, "showCities": true, "showRegionIsolate": true, "showRiverLabels": true }
+      "ui": { "showWater": true, "showCities": true, "showRegionIsolate": true }
     },
     {
       "id": "beijing",
       "title": "拆出·北京",
       "blurb": "市级剪影",
       "isolateId": "beijing",
-      "ui": { "showWater": true, "showCities": false, "showRegionIsolate": true, "showRiverLabels": true }
+      "ui": { "showWater": true, "showCities": false, "showRegionIsolate": true }
     },
     {
       "id": "terrain",
@@ -55,7 +55,7 @@
       "title": "水系",
       "blurb": "河湖名与干流",
       "camera": { "center": [103.5, 36.2], "zoom": 5.4, "pitch": 42, "bearing": 8 },
-      "ui": { "showWater": true, "showHighlight": true, "showCities": false, "showRegionIsolate": false, "showRiverLabels": true }
+      "ui": { "showWater": true, "showCities": false, "showRegionIsolate": false }
     },
     {
       "id": "cities",

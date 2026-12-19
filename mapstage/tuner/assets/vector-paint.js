@@ -24,9 +24,7 @@
   var POLAR_ICE_URL = 'assets/polar-ice.geojson?v=20260826-polar3';
   var POLAR_ICE_MAXZOOM = 6;
   var LANDCOVER_NATIVE_MINZOOM = 7;
-  var LANDCOVER_FAR_URL = 'assets/landcover-lowzoom.geojson?v=20260826-perf';
-  var LANDCOVER_GLOBE_URL = 'assets/landcover-globe.geojson?v=20260830-globe2';
-  /** Live far paint is color-relief. `full` is an opt-in GeoJSON pack; globe no longer loads one. */
+  /** Live far paint is color-relief; landcoverFar stays an empty FC compat source. */
   var EMPTY_FAR_FC = { type: 'FeatureCollection', features: [] };
   var TERRAIN_SOURCE_ID = 'terrain';
   /** Keep visual DEM LOD independent from the 3D terrain mesh during zoom. */
@@ -37,7 +35,7 @@
    */
   var TERRAIN_VISUAL_MAXZOOM = 12;
   var TERRAIN_MESH_MINZOOM = 6;
-  /** Same as tuner/preset-antique-default.json maplibre.terrainExaggeration (dramatic) */
+  /** Same as tuner/presets/antique-default.json mapstage.terrainExaggeration (dramatic) */
   var TERRAIN_EXAGGERATION = 1.6;
   /** Terrarium metres 1:1 — MapLibre exaggeration 1.0 */
   var TERRAIN_REAL_EXAGGERATION = 1;
@@ -45,7 +43,7 @@
   var VIEW_RELIEF = { center: [100.42, 38.48], zoom: 10.6, pitch: 70, bearing: 180 };
   /** MapLibre three.js-on-terrain example camera (Innsbruck). */
   var VIEW_ALPS = { center: [11.5257, 47.668], zoom: 16.27, pitch: 60, bearing: -28.5 };
-  /** Same as tuner/preset-antique-default.json maplibre.hillshade */
+  /** Same as tuner/presets/antique-default.json mapstage.hillshade */
   var HILLSHADE_PAINT = {
     exaggeration: 0.42,
     illuminationDirection: 315,
@@ -152,7 +150,7 @@
   }
 
   /**
-   * 皮肤注册表：核心 15 键 + 拆分层 + css grade（css 字段对齐 preset-antique-default.json）。
+   * 皮肤注册表：核心 15 键 + 拆分层 + css grade（css 字段对齐 presets/antique-default.json）。
    * 第一套 = 默认古卷宣纸。旧 JSON 只有 15 键时，拆分层从父色回填。
    */
   var SKINS = [
@@ -1174,7 +1172,7 @@
   /**
    * 叠加用的矢量水系 / 道路：只取 OpenMapTiles 的 water、waterway（水系）和
    * transportation（道路，含铁路 / 轮渡），不含标注、建筑、地表、境界。
-   * 图层 id 与 vector-layers 页一致（vl-…），applyVectorPaint / 皮肤配色可直接复用。
+   * 图层 id 与 buildStyle 一致（vl-…），applyVectorPaint / 皮肤配色可直接复用。
    * 纯函数：不碰 map，返回 { sourceId, source, layers, ids }。
    */
   var OVERLAY_SOURCE_LAYERS = {
@@ -1190,7 +1188,7 @@
   }
 
   /**
-   * 叠加层道路按缩放分层（只作用于 overlayParts，不改 vector-layers 页）：
+   * 叠加层道路按缩放分层（只作用于 overlayParts，不改 buildStyle）：
    * 全国视角只留高速 / 国道；省级视角加省道（primary）与铁路；
    * 地市级加县道（secondary）；城市级再出三级路、次路；街区级才出服务路 / 小路。
    */
@@ -1340,21 +1338,20 @@
     });
   }
 
-  function farLandcoverData(mode) {
-    if (mode === 'full') return LANDCOVER_FAR_URL;
+  function farLandcoverData() {
     return EMPTY_FAR_FC;
   }
 
-  function setFarLandcover(map, on) {
+  /** Compatibility stub: static low-zoom landcover GeoJSON packs were removed; far paint uses color-relief. */
+  function setFarLandcover(map) {
     if (!map || typeof map.setLayoutProperty !== 'function') return;
-    var vis = on === 'full' ? 'visible' : 'none';
     FAR_LAYER_IDS.forEach(function (id) {
       if (typeof map.getLayer === 'function' && !map.getLayer(id)) return;
-      map.setLayoutProperty(id, 'visibility', vis);
+      map.setLayoutProperty(id, 'visibility', 'none');
     });
     var src = typeof map.getSource === 'function' ? map.getSource(SOURCE_FAR_ID) : null;
     if (src && typeof src.setData === 'function') {
-      src.setData(farLandcoverData(on));
+      src.setData(EMPTY_FAR_FC);
     }
   }
 
@@ -1395,8 +1392,6 @@
     POLAR_ICE_URL: POLAR_ICE_URL,
     POLAR_ICE_MAXZOOM: POLAR_ICE_MAXZOOM,
     LANDCOVER_NATIVE_MINZOOM: LANDCOVER_NATIVE_MINZOOM,
-    LANDCOVER_FAR_URL: LANDCOVER_FAR_URL,
-    LANDCOVER_GLOBE_URL: LANDCOVER_GLOBE_URL,
     TERRAIN_SOURCE_ID: TERRAIN_SOURCE_ID,
     TERRAIN_VISUAL_SOURCE_ID: TERRAIN_VISUAL_SOURCE_ID,
     TERRAIN_VISUAL_MAXZOOM: TERRAIN_VISUAL_MAXZOOM,

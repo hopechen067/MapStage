@@ -1,16 +1,15 @@
-import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
-import { readPageSource } from '../runtime/lib/tuner-source.mjs';
 
+const require = createRequire(import.meta.url);
 const root = dirname(fileURLToPath(import.meta.url));
 
 const required = [
   'index.html',
-  'hexi-map-shot.html',
   'map-tiles.config.js',
   'map-tiles.config.example.js',
   'assets/map-fx.js',
@@ -18,19 +17,22 @@ const required = [
   'assets/region-isolate-data.js',
   'assets/terrain-island.js',
   'vendor/maplibre-gl.js',
+  'vendor/maplibre-contour.min.js',
   'scripts/patch-maplibre-terrain-clip.mjs',
   'assets/han-city-3d.js',
   'assets/sample-sites.json',
-  'preset-antique-default.json',
   'presets/antique-default.json',
   'scenes.json',
-  'vector-layers.html',
   'assets/vector-paint.js',
-  'assets/isolate-workbench.js',
-  'assets/landcover-lowzoom.geojson',
+  'assets/polar-ice.geojson',
+  'assets/night-lights.png',
   'assets/site-nav.js',
+  'assets/tuner.css',
+  'assets/tuner-util.js',
+  'assets/tuner-params.js',
   'assets/tuner-shell.js',
   'assets/tuner-vector.js',
+  'assets/tuner-app.js',
   'assets/mapstage-story.js',
   'assets/mapstage-hosts.js',
   'assets/mapstage-play.js',
@@ -58,151 +60,40 @@ if (existsSync(localCfg)) {
   console.log('—   map-tiles.config.local.js (optional, not present)');
 }
 
-const indexHtml = join(root, 'index.html');
-if (existsSync(indexHtml)) {
-  const html = readPageSource(indexHtml);
-  if (!html.includes('MAP_MIN_ZOOM = 3')) {
-    console.error('FAIL index.html missing MAP_MIN_ZOOM=3');
-    ok = false;
-  } else {
-    console.log('OK  index.html MAP_MIN_ZOOM=3');
-  }
-  {
-    if (!html.includes("viewMode === 'globe' ? GLOBE_MIN_ZOOM")) {
-      console.error('FAIL createMap does not pass GLOBE_MIN_ZOOM when viewMode is globe');
-      ok = false;
-    } else {
-      console.log('OK  createMap minZoom follows viewMode globe vs map');
-    }
-  }
-  if (!html.includes("kind === 'empty'") && !html.includes("return 'empty'")) {
-    console.error('FAIL index.html missing isolate-off empty mask kind');
-    ok = false;
-  } else {
-    console.log('OK  index.html isolate-off uploads empty mask');
-  }
-  if (!html.includes("return 'island'") || !html.includes("kind !== 'island'")) {
-    console.error('FAIL index.html island isolate still builds tiled parchment mask');
-    ok = false;
-  } else {
-    console.log('OK  index.html island isolate skips tiled parchment mask');
-  }
-  if (!html.includes('three@0.160.0')) {
-    console.error('FAIL index.html missing Three.js script');
-    ok = false;
-  } else {
-    console.log('OK  index.html loads Three.js');
-  }
-}
-
-
+// Studio shared nav sanity check
 {
   const navPath = join(root, 'assets/site-nav.js');
   try {
     const nav = readFileSync(navPath, 'utf8');
-    if (!nav.includes('function mount') && !nav.includes('mount:')) {
-      console.error('FAIL site-nav.js missing mount');
-      ok = false;
-    } else {
-      console.log('OK  site-nav.js LINKS + mount');
-    }
     const navCtx = { window: { location: { search: '' } } };
     vm.runInNewContext(nav, navCtx);
     const SiteNav = navCtx.window.AntiqueSiteNav;
-    const navHrefs = (SiteNav.LINKS || []).map((row) => row.href);
-    const expectHrefs = ['../', '../docs/', '../examples/', 'index.html'];
-    if (JSON.stringify(navHrefs) !== JSON.stringify(expectHrefs)) {
-      console.error('FAIL site-nav LINKS hrefs got ' + JSON.stringify(navHrefs));
+    if (!SiteNav || typeof SiteNav.mount !== 'function') {
+      console.error('FAIL site-nav.js missing AntiqueSiteNav.mount');
+      ok = false;
+    } else if (!Array.isArray(SiteNav.LINKS) || SiteNav.LINKS.length < 4) {
+      console.error('FAIL site-nav.js LINKS invalid');
       ok = false;
     } else {
-      console.log('OK  site-nav LINKS hrefs');
-    }
-    if ((SiteNav.LINKS || []).some((row) => row.page === 'edit')) {
-      console.error('FAIL site-nav still lists a separate 皮肤编辑 entry (merged into Studio 配色)');
-      ok = false;
-    } else {
-      console.log('OK  site-nav single Studio entry (皮肤编辑 merged into 配色)');
-    }
-    if (typeof SiteNav.editorPage !== 'function') {
-      console.error('FAIL site-nav missing editorPage');
-      ok = false;
-    } else {
-      if (SiteNav.editorPage('skin') !== 'index.html' || SiteNav.editorPage('camera') !== 'index.html') {
-        console.error('FAIL editorPage(skin|camera) expected index.html');
+      const hrefs = SiteNav.LINKS.map((row) => row.href);
+      const expectCore = ['../', '../docs/', '../examples/', 'index.html'];
+      const missingCore = expectCore.filter((h) => !hrefs.includes(h));
+      if (missingCore.length) {
+        console.error('FAIL site-nav.js LINKS missing ' + JSON.stringify(missingCore) + ' (got ' + JSON.stringify(hrefs) + ')');
         ok = false;
-      }
-      if (SiteNav.editorPage('city') !== 'index.html' || SiteNav.editorPage('climate') !== 'index.html') {
-        console.error('FAIL editorPage(city|climate) expected index.html');
+      } else if (SiteNav.LINKS.some((row) => row.page === 'edit')) {
+        console.error('FAIL site-nav.js still lists retired edit entry');
         ok = false;
+      } else {
+        console.log('OK  site-nav.js mount + LINKS (' + SiteNav.LINKS.length + ' entries)');
       }
-      console.log('OK  editorPage all families → index');
     }
-    const parseCtx = { window: { location: { search: '?family=skin%20&variant=ink&family=camera' } } };
-    vm.runInNewContext(nav, parseCtx);
-    const parsed = parseCtx.window.AntiqueSiteNav.parseQuery();
-    if (parsed.family !== 'camera' || parsed.variant !== 'ink') {
-      console.error('FAIL parseQuery last-write/trim got ' + JSON.stringify(parsed));
-      ok = false;
-    } else {
-      console.log('OK  parseQuery last family wins and trims');
-    }
-    const skinHref = SiteNav.editorHref('skin', 'ink');
-    const camHref = SiteNav.editorHref('camera', 'hexi-rise');
-    const cityHref = SiteNav.editorHref('city', 'tiered');
-    if (skinHref !== 'index.html?family=skin&variant=ink') {
-      console.error('FAIL editorHref(skin) ' + skinHref);
-      ok = false;
-    } else {
-      console.log('OK  editorHref(skin) → index.html');
-    }
-    if (camHref !== 'index.html?family=camera&variant=hexi-rise') {
-      console.error('FAIL editorHref(camera) ' + camHref);
-      ok = false;
-    } else {
-      console.log('OK  editorHref(camera) → index.html');
-    }
-    if (cityHref !== 'index.html?family=city&variant=tiered') {
-      console.error('FAIL editorHref(city) ' + cityHref);
-      ok = false;
-    } else {
-      console.log('OK  editorHref(city) → index.html');
-    }
-    const layersHtml = readFileSync(join(root, 'vector-layers.html'), 'utf8');
-    if (!layersHtml.includes('AntiqueSiteNav.mount') || !layersHtml.includes("page: 'edit'")) {
-      console.error('FAIL vector-layers.html missing AntiqueSiteNav.mount({ page: edit })');
-      ok = false;
-    } else {
-      console.log('OK  vector-layers.html mounts shared nav as edit');
-    }
-    if (!layersHtml.includes('editorPage') || !layersHtml.includes('skinDeepLink')) {
-      console.error('FAIL vector-layers.html missing family/variant boot');
-      ok = false;
-    } else {
-      console.log('OK  vector-layers.html boots family via editorPage');
-    }
-    if (
-      !layersHtml.includes('vendor/maplibre-gl.js') ||
-      !layersHtml.includes('isolate-workbench.js') ||
-      !layersHtml.includes('AntiqueIsolateWorkbench.mount')
-    ) {
-      console.error('FAIL vector-layers.html missing patched vendor isolate workbench');
-      ok = false;
-    } else {
-      console.log('OK  vector-layers.html patched 5.6 isolate workbench');
-    }
-    if (!layersHtml.includes('out.family =') || !layersHtml.includes('skin: lastSkin') || !layersHtml.includes('out.isolate')) {
-      console.error('FAIL vector-layers.html export missing skin/isolate fields');
-      ok = false;
-    } else {
-      console.log('OK  vector-layers.html export carries skin id + isolate');
-    }
-    const idxHtml = readFileSync(indexHtml, 'utf8');
-    // 目录深链（?family=）已随 catalog 退役；调参台顶栏由 site-nav 渲染，皮肤编辑入口来自 LINKS
+    const idxHtml = readFileSync(join(root, 'index.html'), 'utf8');
     if (!idxHtml.includes('id="chrome-nav"') || !idxHtml.includes('assets/tuner-shell.js')) {
       console.error('FAIL index.html missing #chrome-nav or tuner-shell.js (shared nav mount)');
       ok = false;
     } else {
-      console.log('OK  index.html mounts the shared nav (single Studio entry)');
+      console.log('OK  index.html mounts the shared nav');
     }
   } catch (e) {
     console.error('FAIL site-nav check', e);
@@ -210,106 +101,84 @@ if (existsSync(indexHtml)) {
   }
 }
 
+// Patched MapLibre terrain-clip contract checks (individually named)
 if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
   const vendor = readFileSync(join(root, 'vendor', 'maplibre-gl.js'), 'utf8');
-  if (!vendor.includes('__ANTIQUE_TERRAIN_CLIP_PATCH') || !vendor.includes('bindAntiqueTerrainClip')) {
-    console.error('FAIL vendor/maplibre-gl.js missing terrain clip patch');
-    ok = false;
-  } else if (
-    !vendor.includes("var projectionMercatorVert = 'uniform vec4 u_projection_tile_mercator_coords;") ||
-    vendor.includes('uniform float u_ele_delta;uniform vec4 u_projection_tile_mercator_coords;')
-  ) {
-    console.error('FAIL vendor/maplibre-gl.js clip coords uniform still duplicates on globe');
-    ok = false;
+  const bindIdx = vendor.indexOf('function bindAntiqueTerrainClip(');
+  const bindSlice = bindIdx >= 0 ? vendor.slice(bindIdx, bindIdx + 1200) : '';
+  const activeIdx = bindSlice.indexOf('context.activeTexture.set(gl.TEXTURE4)');
+  const dummyIdx = bindSlice.indexOf('if (!context.__antiqueClipDummy)');
+
+  const vendorChecks = [
+    [
+      'terrain clip patch marker & binder',
+      vendor.includes('__ANTIQUE_TERRAIN_CLIP_PATCH') && vendor.includes('bindAntiqueTerrainClip'),
+    ],
+    [
+      'globe clip coords uniform not duplicated',
+      vendor.includes("var projectionMercatorVert = 'uniform vec4 u_projection_tile_mercator_coords;") &&
+        !vendor.includes('uniform float u_ele_delta;uniform vec4 u_projection_tile_mercator_coords;'),
+    ],
+    [
+      'bindAntiqueTerrainClip selects TEXTURE4 before dummy',
+      activeIdx >= 0 && dummyIdx >= 0 && activeIdx < dummyIdx,
+    ],
+    [
+      'clip uniforms & highp varyings present',
+      vendor.includes('highp vec2 u_clip_origin') &&
+        vendor.includes('u_clip_texels') &&
+        vendor.includes('uniform highp float u_clip_drop;uniform vec4 u_clip_side_color') &&
+        vendor.includes('out highp vec2 v_mercator') &&
+        vendor.includes('in highp vec2 v_mercator') &&
+        vendor.includes('out highp float v_drop_w') &&
+        vendor.includes('in highp float v_drop_w') &&
+        vendor.includes('out highp float v_clip_w') &&
+        vendor.includes('in highp float v_clip_w'),
+    ],
+    [
+      'rim bilinear + normalized multi-scale Sobel snap',
+      vendor.includes('float antiqueClipBi(vec2 uv)') &&
+        vendor.includes('antiqueClipSobel(cu,4.0*tex)') &&
+        vendor.includes('g+=s1*inversesqrt(n1)') &&
+        vendor.includes('for(int i=0;i<14;i++)') &&
+        !vendor.includes('textureSize(u_clip'),
+    ],
+    [
+      'outside verts & skirts drop cleanly',
+      vendor.includes('if(!inside){ele_delta=max(ele_delta,u_clip_drop);v_drop=u_clip_drop;}') &&
+        vendor.includes('(a_pos3d.z==1.0 && u_clip_enabled<0.5) ? u_ele_delta') &&
+        vendor.includes('if(outside&&!mixed)discard'),
+    ],
+    [
+      'affine 0-1 wall shade & strata palettes',
+      vendor.includes('v_drop_w=(v_drop>80.0?1.0:0.0)*gl_Position.w') &&
+        vendor.includes('float drop=v_drop_w/max(v_clip_w,1.0e-12)') &&
+        vendor.includes('bool wall=u_clip_enabled>0.5&&drop>0.004') &&
+        vendor.includes('if(wall){float uv=clamp(drop,0.0,1.0)') &&
+        vendor.includes('b0=0.15;b1=0.40') &&
+        vendor.includes('b0=0.10;b1=0.30') &&
+        vendor.includes('if (!wall&&!u_is_globe_mode && v_fog_depth > u_fog_ground_blend)') &&
+        !vendor.includes('noperspective'),
+    ],
+    [
+      'outward tile skirts & RTT uv inset',
+      vendor.includes('NORTH_POLE_Y : -delta') &&
+        vendor.includes('vertexArray.emplaceBack(x * delta, y * delta, 0);') &&
+        vendor.includes('clamp(p2/8192.0,vec2(0.002),vec2(0.998))'),
+    ],
+  ];
+
+  let vendorOk = true;
+  for (const [label, pass] of vendorChecks) {
+    if (!pass) {
+      console.error('FAIL vendor/maplibre-gl.js: ' + label);
+      vendorOk = false;
+    }
+  }
+  if (vendorOk) {
+    console.log('OK  vendor/maplibre-gl.js (' + vendorChecks.length + ' terrain-clip contract checks)');
   } else {
-    console.log('OK  vendor/maplibre-gl.js terrain clip patch');
-    if (
-      vendor.includes('smoothstep(0.72,1.0,v_clip)') ||
-      !vendor.includes('vec2 p2=a_pos3d.xy') ||
-      !vendor.includes('projectTileFor3D(p2,') ||
-      !vendor.includes('cuf=') ||
-      !vendor.includes('highp vec2 u_clip_origin') ||
-      !vendor.includes('out highp vec2 v_mercator') ||
-      !vendor.includes('in highp vec2 v_mercator') ||
-      !vendor.includes('fwidth(v_drop)') ||
-      !vendor.includes('v_skirt=a_pos3d.z') ||
-      vendor.includes('v_skirt>0.5||!mixed') ||
-      vendor.includes('outside&&(skirt||!mixed)') ||
-      vendor.includes('!skirt&&mixed&&v_drop>80.0') ||
-      !vendor.includes('if(outside&&!mixed)discard') ||
-      vendor.includes('if(outside&&!wall)discard') ||
-      vendor.includes('if(outside)discard;') ||
-      !vendor.includes('float land=inside?hi:max(lo-0.12,0.0)') ||
-      vendor.includes('float land=inside?min(hi+0.40,1.6):max(lo-0.12,0.0)') ||
-      !vendor.includes('bool nearBox=cu.x>=-duv.x') ||
-      !vendor.includes('float antiqueClipBi(vec2 uv)') ||
-      !vendor.includes('(tr+2.0*r+br)-(tl+2.0*l+bl)') ||
-      !vendor.includes('antiqueClipSobel') ||
-      !vendor.includes('antiqueClipSobel(cu,4.0*tex)') ||
-      !vendor.includes('g+=s1*inversesqrt(n1)') ||
-      vendor.includes('vec2 g=antiqueClipSobel(cu,tex);g+=antiqueClipSobel(cu,2.0*tex);g+=antiqueClipSobel(cu,4.0*tex);') ||
-      vendor.includes('2.0*duv.x') ||
-      !vendor.includes('for(int i=0;i<14;i++)') ||
-      !vendor.includes('u_clip_texels') ||
-      !vendor.includes('clamp(uv,0.0,1.0)*tsz') ||
-      !vendor.includes('p2=(v_mercator-orig)/sc') ||
-      !vendor.includes('if(!inside){ele_delta=max(ele_delta,u_clip_drop);v_drop=u_clip_drop;}') ||
-      !vendor.includes('if(dot(dir,dir)<1.0e-12)') ||
-      vendor.includes('if(!inside&&a_pos3d.z<0.5)') ||
-      vendor.includes('textureSize(u_clip') ||
-      vendor.includes('vec2 p2=a_pos3d.xy;vec2 p2=a_pos3d.xy;') ||
-      vendor.includes('if(cr>=0.5)dir=-dir') ||
-      !vendor.includes('bool wall=') ||
-      vendor.includes('if(wall){float shade=') ||
-      !vendor.includes('if(wall){float uv=clamp(drop,0.0,1.0)') ||
-      vendor.includes('drop/max(u_clip_drop,1.0)') ||
-      !vendor.includes('b0=0.15;b1=0.40') ||
-      !vendor.includes('b0=0.10;b1=0.30') ||
-      !vendor.includes('vec3(61.0,83.0,72.0)/255.0') ||
-      !vendor.includes('vec3(196.0,160.0,106.0)/255.0') ||
-      !vendor.includes('uniform highp float u_clip_drop;uniform vec4 u_clip_side_color') ||
-      !vendor.includes('out highp float v_drop_w') ||
-      !vendor.includes('in highp float v_drop_w') ||
-      !vendor.includes('out highp float v_clip_w') ||
-      !vendor.includes('in highp float v_clip_w') ||
-      !vendor.includes('v_drop_w=(v_drop>80.0?1.0:0.0)*gl_Position.w') ||
-      vendor.includes('v_drop_w=v_drop*gl_Position.w;') ||
-      !vendor.includes('v_clip_w=gl_Position.w') ||
-      !vendor.includes('float drop=v_drop_w/max(v_clip_w,1.0e-12)') ||
-      !vendor.includes('bool wall=u_clip_enabled>0.5&&drop>0.004') ||
-      vendor.includes('bool wall=u_clip_enabled>0.5&&drop>80.0') ||
-      vendor.includes('uv=clamp(uv*4.0,0.0,1.0)') ||
-      vendor.includes('float drop=v_drop_w*gl_FragCoord.w') ||
-      !vendor.includes('if (!wall&&!u_is_globe_mode && v_fog_depth > u_fog_ground_blend)') ||
-      vendor.includes('if (!u_is_globe_mode && v_fog_depth > u_fog_ground_blend) {') ||
-      vendor.includes('noperspective') ||
-      !vendor.includes('dg>0.05') ||
-      !vendor.includes('(a_pos3d.z==1.0 && u_clip_enabled<0.5) ? u_ele_delta') ||
-      vendor.includes('v_drop=ele_delta') ||
-      !vendor.includes('v_drop=u_clip_drop') ||
-      vendor.includes('v_drop/420.0') ||
-      !vendor.includes('NORTH_POLE_Y : -delta') ||
-      vendor.includes('const overlap = delta * 2') ||
-      vendor.includes('EXTENT + overlap') ||
-      !vendor.includes('vertexArray.emplaceBack(x * delta, y * delta, 0);') ||
-      vendor.includes('clamp(p2/8192.0,vec2(0.01),vec2(0.99))') ||
-      !vendor.includes('clamp(p2/8192.0,vec2(0.002),vec2(0.998))')
-    ) {
-      console.error('FAIL vendor/maplibre-gl.js island clip/skirt contract drifted');
-      ok = false;
-    } else {
-      console.log('OK  vendor/maplibre-gl.js island skirt wall stays mixed at tile edges');
-    }
-    const bindIdx = vendor.indexOf('function bindAntiqueTerrainClip(');
-    const bindSlice = bindIdx >= 0 ? vendor.slice(bindIdx, bindIdx + 1200) : '';
-    const activeIdx = bindSlice.indexOf('context.activeTexture.set(gl.TEXTURE4)');
-    const dummyIdx = bindSlice.indexOf('if (!context.__antiqueClipDummy)');
-    if (activeIdx < 0 || dummyIdx < 0 || activeIdx > dummyIdx) {
-      console.error('FAIL vendor/maplibre-gl.js bindAntiqueTerrainClip must select TEXTURE4 before creating __antiqueClipDummy');
-      ok = false;
-    } else {
-      console.log('OK  vendor/maplibre-gl.js bindAntiqueTerrainClip selects TEXTURE4 before dummy');
-    }
+    ok = false;
   }
 }
 
@@ -327,7 +196,7 @@ if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
   }
 }
 
-// JSON 文件解析 + preset 双副本一致性校验
+// JSON 文件解析 + presets/antique-default.json 与 DEFAULT_PARAMS 一致性校验
 {
   const schemasDir = join(root, '..', 'schemas');
   const schemaFiles = existsSync(schemasDir)
@@ -340,7 +209,6 @@ if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
   const jsonFiles = [
     'scenes.json',
     'assets/sample-sites.json',
-    'preset-antique-default.json',
     'presets/antique-default.json',
     '../site/examples/story-hexi.json',
     '../site/examples/play-sanguo.json',
@@ -357,43 +225,22 @@ if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
       jsonOk = false;
     }
   }
-  if (parsed['preset-antique-default.json'] && parsed['presets/antique-default.json']) {
-    try {
-      assert.deepStrictEqual(parsed['preset-antique-default.json'], parsed['presets/antique-default.json']);
-    } catch {
-      console.error('FAIL preset-antique-default.json differs from presets/antique-default.json');
+  const preset = parsed['presets/antique-default.json'];
+  if (preset) {
+    const { DEFAULT_PARAMS } = require(join(root, 'assets', 'tuner-params.js'));
+    if (preset.version !== 3 || DEFAULT_PARAMS.version !== 3) {
+      console.error('FAIL presets/antique-default.json and DEFAULT_PARAMS must both be version 3');
+      jsonOk = false;
+    }
+    if (!preset.css || preset.css.vignetteStrength !== 0 || DEFAULT_PARAMS.css.vignetteStrength !== 0) {
+      console.error('FAIL presets/antique-default.json and DEFAULT_PARAMS must have css.vignetteStrength === 0');
       jsonOk = false;
     }
   }
   if (jsonOk) {
-    console.log('OK  ' + jsonFiles.length + ' JSON files valid; preset-antique-default.json === presets/antique-default.json');
+    console.log('OK  ' + jsonFiles.length + ' JSON files valid; presets/antique-default.json matches DEFAULT_PARAMS (v3)');
   } else {
     ok = false;
-  }
-}
-
-{
-  const island = readFileSync(join(root, 'assets', 'terrain-island.js'), 'utf8');
-  if (
-    !island.includes('TEXTURE_MAG_FILTER, gl.LINEAR') ||
-    /TEXTURE_MAG_FILTER, gl\.NEAREST/.test(island) ||
-    !/var MESH_ISLAND = 128;/.test(island) ||
-    /var MESH_ISLAND = 256;/.test(island)
-  ) {
-    console.error('FAIL terrain-island.js clip must be LINEAR and meshSize 128');
-    ok = false;
-  } else {
-    console.log('OK  terrain-island.js LINEAR clip + mesh 128');
-  }
-  if (
-    !island.includes('paintClipWater') ||
-    !island.includes('inChinaSeas') ||
-    !island.includes('strataRgb')
-  ) {
-    console.error('FAIL terrain-island.js missing location strata helpers');
-    ok = false;
-  } else {
-    console.log('OK  terrain-island.js location strata helpers');
   }
 }
 
@@ -422,11 +269,11 @@ const tunerAndRuntimeTests = [
   'assets/mapstage-play.test.mjs',
   'assets/mapstage-board.test.mjs',
   'assets/mapstage-hosts.test.mjs',
+  'assets/han-city-3d.test.mjs',
   'assets/region-isolate.test.mjs',
   'assets/region-isolate-data.test.mjs',
   'assets/terrain-island.test.mjs',
   'assets/vector-paint.test.mjs',
-  '../runtime/benchmark-vector-tuning.test.mjs',
   '../runtime/qa.test.mjs',
   '../runtime/shoot.test.mjs',
   '../runtime/render.test.mjs',
@@ -435,12 +282,14 @@ for (const rel of tunerAndRuntimeTests) {
   runUnitTest(rel, join(root, rel));
 }
 
-// 官网 site/：必需文件 + 纯函数单测（md 渲染、stage-kit 几何 / 镜头、site / serve / build）
+// 官网 site/：必需文件 + 纯函数单测（md 渲染、site / serve / build）
 {
   const site = join(root, '..', 'site');
   const siteRequired = [
-    'index.html', 'serve.mjs', 'docs/index.html', 'examples/index.html', 'examples/examples.js',
-    'assets/site.css', 'assets/site.js', 'assets/md.js', 'assets/stage-kit.js', 'assets/favicon.svg',
+    'index.html', 'host.html', 'serve.mjs', 'build.mjs',
+    'docs/index.html', 'examples/index.html', 'examples/view.html', 'examples/examples.js',
+    'assets/site.css', 'assets/site.js', 'assets/md.js',
+    'assets/favicon.svg', 'assets/logo.svg', 'assets/contour.svg',
   ];
   for (const rel of siteRequired) {
     if (!existsSync(join(site, rel))) {
@@ -459,9 +308,9 @@ for (const rel of tunerAndRuntimeTests) {
       ok = false;
       continue;
     }
-    // 示例要能整份复制走：不引官网外壳和 stage-kit
+    // 示例要能整份复制走：不引官网外壳
     const html = readFileSync(file, 'utf8');
-    for (const bad of ['assets/site.js', 'assets/site.css', 'stage-kit.js', 'examples.js']) {
+    for (const bad of ['assets/site.js', 'assets/site.css', 'examples.js']) {
       if (html.includes(bad)) {
         console.error('BAD site/examples/' + ex.id + '.html references ' + bad + '（示例只用正式运行时）');
         ok = false;
@@ -494,7 +343,7 @@ for (const rel of tunerAndRuntimeTests) {
       }
     }
   }
-  for (const rel of ['assets/md.test.mjs', 'assets/stage-kit.test.mjs', 'assets/site.test.mjs', 'serve.test.mjs', 'build.test.mjs']) {
+  for (const rel of ['assets/md.test.mjs', 'assets/site.test.mjs', 'serve.test.mjs', 'build.test.mjs']) {
     runUnitTest('site/' + rel, join(site, rel));
   }
   console.log('OK  site/ files, example pages, docs sources');

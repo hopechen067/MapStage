@@ -40,8 +40,6 @@ window.MAP_TILE_CONFIG = {
   /**
    * Terrarium-encoded DEM (required for hillshade + setTerrain).
    * encoding MUST remain 'terrarium'.
-   * vector-layers.html can A/B Mapterhorn (CC-BY, commercial OK with
-   * attribution) without changing this production default.
    */
   terrain: {
     enabled: true,
@@ -56,6 +54,22 @@ window.MAP_TILE_CONFIG = {
     encoding: 'terrarium',
     attribution: '© AWS Terrain Tiles (Terrarium)',
     sourceId: 'terrain',
+  },
+
+  /**
+   * 夜光（「夜景」底图）。默认 = 自制夜光：scripts/bake-night-lights.mjs 用 GeoNames 居民点烘焙的
+   * 墨卡托 PNG（assets/night-lights.png，bounds 与脚本一致）。可换成：
+   *   NASA 低清城市灯光（等经纬全球图，浏览器里重投影）：
+   *     image: 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/planets/earth_lights_2048.png',
+   *     attribution: 'City lights: NASA Earth Observatory',
+   *   NASA GIBS 高清瓦片（公共领域，maxzoom 8）：
+   *     tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png'],
+   *     attribution: 'VIIRS Black Marble: NASA',
+   */
+  nightLights: {
+    image: 'assets/night-lights.png',
+    bounds: [60, -2, 150, 56],
+    attribution: 'Night lights simulated from GeoNames (CC BY 4.0)',
   },
 
   /** Short label for the on-map attribution strip */

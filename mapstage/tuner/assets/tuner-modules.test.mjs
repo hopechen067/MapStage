@@ -179,7 +179,7 @@ const overlayLayers = overlay.layers.map((l) => l.id);
 assert.equal(new Set(overlayLayers).size, overlayLayers.length, 'overlay layer ids are unique');
 const defById = Object.fromEntries(VP.LAYER_DEFS.map((d) => [d.id, d]));
 for (const layer of overlay.layers) {
-  assert.ok(layer.id.startsWith('vl-'), layer.id + ' keeps the vector-layers id');
+  assert.ok(layer.id.startsWith('vl-'), layer.id + ' keeps the vl- vector layer id');
   assert.ok(defById[layer.id], layer.id + ' comes from LAYER_DEFS');
   assert.equal(layer.source, 'openmaptiles');
   assert.ok(
@@ -222,6 +222,16 @@ const hwOp = overlay.layers.find((l) => l.id === 'vl-highway').paint['line-opaci
 assert.deepEqual(hwOp.slice(0, 3), ['interpolate', ['linear'], ['zoom']], 'roads fade in from national zoom');
 assert.ok(hwOp[4] < hwOp[6], 'roads are fainter at national zoom');
 assert.equal(typeof overlay.layers.find((l) => l.id === 'vl-waterway').paint['line-opacity'], 'number', 'water keeps its opacity');
-assert.equal(defById['vl-minor'].minzoom, 8, 'vector-layers page keeps its own road minzoom');
+assert.equal(defById['vl-minor'].minzoom, 8, 'LAYER_DEFS keeps its own road minzoom');
+
+// Phase 1 Studio cleanup guards
+assert.doesNotMatch(html, /three@0\.160\.0/, 'index.html no longer loads unused Three.js');
+assert.match(app, /fetch\('presets\/antique-default\.json'\)/, 'tuner-app.js fetches canonical presets/antique-default.json');
+assert.doesNotMatch(app, /preset-antique-default\.json/, 'tuner-app.js drops duplicate root preset path');
+const scenesJson = JSON.parse(readFileSync(join(here, '..', 'scenes.json'), 'utf8'));
+for (const sc of scenesJson.scenes) {
+  assert.equal('showRiverLabels' in (sc.ui || {}), false, sc.id + ' has no retired showRiverLabels');
+  assert.equal('showHighlight' in (sc.ui || {}), false, sc.id + ' has no retired showHighlight');
+}
 
 console.log('tuner-modules.test.mjs ok');
