@@ -234,7 +234,7 @@ main { counter-reset: sec; }
 
 .prose { padding: 32px 0 96px; min-width: 0; }
 .prose h1 { font: 700 clamp(28px, 3.2vw, 36px)/1.3 var(--serif); margin: 0 0 18px; }
-.prose h2 { font: 700 24px/1.35 var(--serif); margin: 48px 0 14px; padding-top: 8px; border-top: 1px solid var(--rule); padding-top: 28px; }
+.prose h2 { font: 700 24px/1.35 var(--serif); margin: 48px 0 14px; border-top: 1px solid var(--rule); padding-top: 28px; }
 .prose h3 { font: 700 18px/1.4 var(--serif); margin: 32px 0 10px; }
 .prose h4 { font: 600 16px/1.4 var(--sans); margin: 24px 0 8px; }
 .prose p, .prose li { color: var(--ink); text-wrap: pretty; }
@@ -255,6 +255,7 @@ main { counter-reset: sec; }
 .prose img { border-radius: 10px; border: 1px solid var(--rule); }
 .prose .task { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--ink-3); border-radius: 3px; margin-right: 8px; vertical-align: -2px; }
 .prose .task.done { background: var(--seal); border-color: var(--seal); }
+.prose .task.wip { background: linear-gradient(135deg, var(--gold) 50%, transparent 50%); border-color: var(--gold); }
 .doc-meta { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-3); }
 .doc-meta a { color: var(--ink-3); }
 .doc-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; }

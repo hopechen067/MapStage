@@ -24,17 +24,30 @@
       opts = opts || {};
       var target = opts.target || root.parent;
       var info = opts.info || {};
+      var expectedOrigin = opts.origin && opts.origin !== '*' ? opts.origin : null;
+      var queue = Promise.resolve();
+      var detached = false;
       function post(msg) {
         msg.source = 'mapstage';
         if (target && target !== root) target.postMessage(msg, opts.origin || '*');
       }
       function onMessage(ev) {
+        if (detached || !ev) return;
+        if (target && target !== root && ev.source !== target) return;
+        if (expectedOrigin && ev.origin !== expectedOrigin) return;
         var d = ev.data;
         if (!d || d.source !== 'mapstage-host' || d.type !== 'seek') return;
-        stage.seek(Number(d.t) || 0).then(
-          function (t) { post({ type: 'seeked', id: d.id, t: t }); },
-          function (e) { post({ type: 'error', id: d.id, message: String(e && e.message || e) }); }
-        );
+        var id = d.id;
+        var reqT = Number(d.t) || 0;
+        queue = queue.then(function () {
+          if (detached) return;
+          return Promise.resolve().then(function () {
+            return stage.seek(reqT);
+          }).then(
+            function (t) { if (!detached) post({ type: 'seeked', id: id, t: t }); },
+            function (e) { if (!detached) post({ type: 'error', id: id, message: String(e && e.message || e) }); }
+          );
+        });
       }
       root.addEventListener('message', onMessage);
       post({
@@ -42,7 +55,10 @@
         duration: stage.duration, fps: stage.fps,
         width: info.width || root.innerWidth, height: info.height || root.innerHeight, hash: info.hash || null,
       });
-      return function detach() { root.removeEventListener('message', onMessage); };
+      return function detach() {
+        detached = true;
+        root.removeEventListener('message', onMessage);
+      };
     },
   };
 

@@ -1,13 +1,16 @@
 /**
  * MapStage 官网外壳：页头 / 页脚 / 主题切换 / 代码复制与高亮。
  * 页面里放 <header data-site-header data-page="docs"></header> 与 <footer data-site-footer></footer>。
- * Browser: window.MapStageSite
+ * Browser: window.MapStageSite   Node: module.exports
  */
 (function () {
   'use strict';
 
-  var script = document.currentScript;
-  var ROOT = new URL('../', script ? script.src : location.href).href;
+  var hasDom = typeof document !== 'undefined' && typeof window !== 'undefined';
+  var script = hasDom ? document.currentScript : null;
+  var ROOT = hasDom
+    ? new URL('../', script && script.src ? script.src : location.href).href
+    : 'https://hopechen067.github.io/MapStage/';
   var GH = 'https://github.com/hopechen067/MapStage';
 
   var NAV = [
@@ -63,8 +66,9 @@
       '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   };
 
-  function url(rel) {
-    return /^https?:/i.test(rel) ? rel : new URL(rel, ROOT).href;
+  function url(rel, base) {
+    if (/^https?:/i.test(rel)) return rel;
+    return new URL(rel, typeof base === 'string' && base ? base : ROOT).href;
   }
 
   function store(key, val) {
@@ -84,12 +88,13 @@
   }
 
   function effectiveDark() {
+    if (!hasDom) return false;
     var t = document.documentElement.getAttribute('data-theme');
     if (t) return t === 'dark';
     return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   }
 
-  applyTheme(store('mapstage-site-theme'));
+  if (hasDom) applyTheme(store('mapstage-site-theme'));
 
   function mountHeader(el) {
     var page = el.getAttribute('data-page') || '';
@@ -143,7 +148,7 @@
   var KW = /\b(const|let|var|function|return|await|async|new|if|else|for|of|in|import|from|export|true|false|null|undefined)\b/g;
 
   function escHtml(s) {
-    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
   /** HTML：标签 / 属性着色，<script> 内部按 js 处理 */
@@ -188,16 +193,41 @@
     return parts.join('');
   }
 
+  function fallbackCopy(text) {
+    if (typeof document === 'undefined' || !document.body || typeof document.execCommand !== 'function') return false;
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    var ok = false;
+    try {
+      ta.select();
+      if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(0, ta.value.length);
+      ok = !!document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    } finally {
+      document.body.removeChild(ta);
+    }
+    return ok;
+  }
+
   function copyText(text, btn) {
     function done(ok) {
       var old = btn.textContent;
       btn.textContent = ok ? '已复制' : '复制失败';
       setTimeout(function () { btn.textContent = old; }, 1400);
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () { done(true); },
+        function () { done(fallbackCopy(text)); }
+      );
     } else {
-      done(false);
+      done(fallbackCopy(text));
     }
   }
 
@@ -211,7 +241,9 @@
       pre.innerHTML = '<code>' + highlight(raw, box.getAttribute('data-lang')) + '</code>';
       var head = document.createElement('div');
       head.className = 'code-head';
-      head.innerHTML = '<span>' + (box.getAttribute('data-title') || box.getAttribute('data-lang') || '') + '</span>';
+      var title = document.createElement('span');
+      title.textContent = box.getAttribute('data-title') || box.getAttribute('data-lang') || '';
+      head.appendChild(title);
       var btn = document.createElement('button');
       btn.className = 'copy-btn';
       btn.type = 'button';
@@ -228,8 +260,22 @@
     enhanceCode(document);
   }
 
-  window.MapStageSite = { ROOT: ROOT, GH: GH, url: url, highlight: highlight, enhanceCode: enhanceCode, copyText: copyText, isDark: effectiveDark };
+  var api = {
+    ROOT: ROOT,
+    GH: GH,
+    url: url,
+    escHtml: escHtml,
+    highlightHtml: highlightHtml,
+    highlight: highlight,
+    enhanceCode: enhanceCode,
+    copyText: copyText,
+    isDark: effectiveDark,
+  };
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (hasDom) {
+    window.MapStageSite = api;
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+  }
 })();

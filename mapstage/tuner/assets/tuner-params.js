@@ -21,11 +21,11 @@
 
   const STORAGE_KEY = 'china-antique-maplibre-tuner-v1';
 
-  // 默认 = 用户手调 antique-default（保留三级河 / 高亮水系字段）
+  // 默认 = antique-default v3（与 presets/antique-default.json 对齐）
   const DEFAULT_PARAMS = {
     id: PRESET_ID,
     label: '手绘古地图 · MapLibre + Terrarium 山影',
-    version: 1,
+    version: 3,
     camera: {
       center: [104.0, 35.5],
       zoom: 4.2,
@@ -68,7 +68,7 @@
       hueRotate: -1,
       warmTintAlpha: 0.04,
       warmTintColor: '#9a8868',
-      vignetteStrength: 0.1,
+      vignetteStrength: 0,
     },
     ui: {
       showWater: true,
@@ -182,28 +182,45 @@
       return copy;
     }
 
-    if (override.camera) {
+    function toFiniteNum(v) {
+      if (typeof v !== 'number' && typeof v !== 'string') return null;
+      if (typeof v === 'string' && !v.trim()) return null;
+      const n = Number(v);
+      return isFinite(n) ? n : null;
+    }
+
+    if (override.camera && typeof override.camera === 'object') {
       if (Array.isArray(override.camera.center) && override.camera.center.length >= 2) {
-        out.camera.center = [+override.camera.center[0], +override.camera.center[1]];
+        const lng = toFiniteNum(override.camera.center[0]);
+        const lat = toFiniteNum(override.camera.center[1]);
+        if (lng !== null && lat !== null) {
+          out.camera.center = [lng, lat];
+        }
       }
-      if (override.camera.zoom != null) out.camera.zoom = +override.camera.zoom;
-      if (override.camera.pitch != null) out.camera.pitch = +override.camera.pitch;
-      if (override.camera.bearing != null) out.camera.bearing = +override.camera.bearing;
+      const zoom = toFiniteNum(override.camera.zoom);
+      if (zoom !== null) out.camera.zoom = zoom;
+      const pitch = toFiniteNum(override.camera.pitch);
+      if (pitch !== null) out.camera.pitch = pitch;
+      const bearing = toFiniteNum(override.camera.bearing);
+      if (bearing !== null) out.camera.bearing = bearing;
     }
 
     // v3 键 `mapstage`；旧键 `maplibre` 只读兼容（两者同时存在以 `mapstage` 为准）
     const lookBlock = override.mapstage || override.maplibre;
-    if (lookBlock) {
+    if (lookBlock && typeof lookBlock === 'object') {
       const m = lookBlock;
       if (m.backgroundColor) out.maplibre.backgroundColor = m.backgroundColor;
-      if (m.terrainExaggeration != null) out.maplibre.terrainExaggeration = +m.terrainExaggeration;
+      const terEx = toFiniteNum(m.terrainExaggeration);
+      if (terEx !== null) out.maplibre.terrainExaggeration = terEx;
       if (m.satellite) Object.assign(out.maplibre.satellite, safeKeys(m.satellite));
       if (m.hillshade) {
+        const prevHillEx = out.maplibre.hillshade.exaggeration;
         Object.assign(out.maplibre.hillshade, safeKeys(m.hillshade));
         // MapLibre hillshade-exaggeration 上限为 1；超限会导致 style 无法加载
-        if (out.maplibre.hillshade.exaggeration != null) {
-          out.maplibre.hillshade.exaggeration = Math.min(1, Math.max(0, +out.maplibre.hillshade.exaggeration));
-        }
+        const hillEx = toFiniteNum(out.maplibre.hillshade.exaggeration);
+        out.maplibre.hillshade.exaggeration = hillEx !== null
+          ? Math.min(1, Math.max(0, hillEx))
+          : prevHillEx;
       }
       if (m.water) Object.assign(out.maplibre.water, safeKeys(m.water));
       // 高亮水系 / 湖描边 / 河湖名依赖已移除的分级水系包，旧预设里的键直接丢弃
@@ -213,8 +230,14 @@
     }
 
     if (override.css) Object.assign(out.css, safeKeys(override.css));
-    if (override.ui) Object.assign(out.ui, safeKeys(override.ui));
-    ['showQilian', 'showHighlight', 'showRiverLabels'].forEach(function (k) {
+    if (override.ui && typeof override.ui === 'object') {
+      const uiSafe = safeKeys(override.ui);
+      Object.assign(out.ui, uiSafe);
+      if (!uiSafe.skinId && typeof uiSafe.skin === 'string' && uiSafe.skin) {
+        out.ui.skinId = uiSafe.skin;
+      }
+    }
+    ['showQilian', 'showHighlight', 'showRiverLabels', 'skin'].forEach(function (k) {
       delete out.ui[k];
     });
     if (override.cities) {

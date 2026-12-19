@@ -195,4 +195,51 @@ const vis = (st, id) => (layer(st, id).layout || {}).visibility || 'visible';
   assert.deepEqual(schema.properties.look.properties.basemap.enum, ids, 'schema 枚举与 BASEMAP_STYLES 同步');
 }
 
+// ── Studio v3 导出兼容：mapstage.hillshade 与 ui.skin ──────
+{
+  const v3Preset = {
+    version: 3,
+    ui: { basemapId: 'qinglv', skin: 'aged', showWater: false },
+    vector: { relief: true, reliefOpacity: 0.75, lights: false, nightRaster: false },
+    mapstage: { hillshade: { exaggeration: 0.62, shadowColor: '#101010', highlightColor: '#fafafa', accentColor: '#555555' } },
+    maplibre: { hillshade: { exaggeration: 0.1 } },
+  };
+  const r = M.resolveLook(v3Preset, hexi);
+  assert.equal(r.skinId, 'aged', 'ui.skin 作为 ui.skinId 回退被读取');
+  assert.deepEqual(r.hillshade, { exaggeration: 0.62, shadowColor: '#101010', highlightColor: '#fafafa', accentColor: '#555555' }, 'preset.mapstage.hillshade 优先于 maplibre.hillshade');
+
+  // 无底图时 ui.skin 也不丢
+  assert.equal(M.resolveLook({ ui: { skin: 'ink' } }, hexi).skinId, 'ink');
+  assert.equal(M.resolveLook({ ui: { skinId: 'silk', skin: 'ink' } }, hexi).skinId, 'silk', 'ui.skinId 优先于 ui.skin');
+
+  // 无 vector 但带 basemapId + mapstage.hillshade 时仍保留 hillshade 与 skin
+  const v3Minimal = {
+    ui: { basemapId: 'paper', skin: 'ink' },
+    mapstage: { hillshade: { exaggeration: 0.33, shadowColor: '#222222' } },
+  };
+  const rMin = M.resolveLook(v3Minimal, hexi);
+  assert.equal(rMin.skinId, 'ink');
+  assert.equal(rMin.hillshade.exaggeration, 0.33);
+  assert.equal(rMin.hillshade.shadowColor, '#222222');
+}
+
+// ── 未加载 tuner-vector.js 时 lintStory 仍校验 look.basemap ─
+{
+  const vm = await import('node:vm');
+  const storySrc = readFileSync(join(here, 'mapstage-story.js'), 'utf8');
+  const ctx = { console };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  vm.runInNewContext(storySrc, ctx);
+  const MNoTV = ctx.MapStage;
+  assert.equal(ctx.AntiqueTunerVector, undefined);
+  for (const okId of ['natural', 'atlas', 'paper', 'ink', 'qinglv', 'nightlights', 'dusk']) {
+    assert.deepEqual(Array.from(MNoTV.lintStory(story({ basemap: okId }))), [], 'offline allows ' + okId);
+  }
+  const badErrs = MNoTV.lintStory(story({ basemap: 'neon' }));
+  assert.ok(badErrs.some((e) => /look\.basemap 不认识/.test(e)), 'offline rejects unknown basemap: ' + badErrs);
+  const satErrs = MNoTV.lintStory(story({ basemap: 'satellite' }));
+  assert.ok(satErrs.some((e) => /没有卫星底图/.test(e)), 'offline rejects satellite');
+}
+
 console.log('mapstage-look.test ok');

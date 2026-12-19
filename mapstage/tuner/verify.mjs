@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -299,6 +300,75 @@ if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
     } else {
       console.log('OK  vendor/maplibre-gl.js island skirt wall stays mixed at tile edges');
     }
+    const bindIdx = vendor.indexOf('function bindAntiqueTerrainClip(');
+    const bindSlice = bindIdx >= 0 ? vendor.slice(bindIdx, bindIdx + 1200) : '';
+    const activeIdx = bindSlice.indexOf('context.activeTexture.set(gl.TEXTURE4)');
+    const dummyIdx = bindSlice.indexOf('if (!context.__antiqueClipDummy)');
+    if (activeIdx < 0 || dummyIdx < 0 || activeIdx > dummyIdx) {
+      console.error('FAIL vendor/maplibre-gl.js bindAntiqueTerrainClip must select TEXTURE4 before creating __antiqueClipDummy');
+      ok = false;
+    } else {
+      console.log('OK  vendor/maplibre-gl.js bindAntiqueTerrainClip selects TEXTURE4 before dummy');
+    }
+  }
+}
+
+// 许可闸门：region-isolate-data.js 不得含 geojson.cn 图集数据（与 site/build.mjs 保持一致）
+{
+  const isolateDataPath = join(root, 'assets', 'region-isolate-data.js');
+  if (existsSync(isolateDataPath)) {
+    const isolateData = readFileSync(isolateDataPath, 'utf8');
+    if (/geojson\.cn/.test(isolateData)) {
+      console.error('FAIL assets/region-isolate-data.js contains geojson.cn (unconfirmed license gate)');
+      ok = false;
+    } else {
+      console.log('OK  assets/region-isolate-data.js passes geojson.cn license gate');
+    }
+  }
+}
+
+// JSON 文件解析 + preset 双副本一致性校验
+{
+  const schemasDir = join(root, '..', 'schemas');
+  const schemaFiles = existsSync(schemasDir)
+    ? readdirSync(schemasDir).filter((f) => f.endsWith('.json')).sort().map((f) => '../schemas/' + f)
+    : [];
+  if (!schemaFiles.length) {
+    console.error('FAIL ../schemas/*.json missing');
+    ok = false;
+  }
+  const jsonFiles = [
+    'scenes.json',
+    'assets/sample-sites.json',
+    'preset-antique-default.json',
+    'presets/antique-default.json',
+    '../site/examples/story-hexi.json',
+    '../site/examples/play-sanguo.json',
+    ...schemaFiles,
+  ];
+  const parsed = {};
+  let jsonOk = true;
+  for (const rel of jsonFiles) {
+    const p = join(root, rel);
+    try {
+      parsed[rel] = JSON.parse(readFileSync(p, 'utf8'));
+    } catch (e) {
+      console.error('FAIL JSON parse ' + rel + ': ' + e.message);
+      jsonOk = false;
+    }
+  }
+  if (parsed['preset-antique-default.json'] && parsed['presets/antique-default.json']) {
+    try {
+      assert.deepStrictEqual(parsed['preset-antique-default.json'], parsed['presets/antique-default.json']);
+    } catch {
+      console.error('FAIL preset-antique-default.json differs from presets/antique-default.json');
+      jsonOk = false;
+    }
+  }
+  if (jsonOk) {
+    console.log('OK  ' + jsonFiles.length + ' JSON files valid; preset-antique-default.json === presets/antique-default.json');
+  } else {
+    ok = false;
   }
 }
 
@@ -327,19 +397,45 @@ if (existsSync(join(root, 'vendor', 'maplibre-gl.js'))) {
   }
 }
 
-for (const test of ['isolate-skirt-seam.test.mjs', 'map-fx.test.mjs', 'tuner-modules.test.mjs', 'tuner-vector.test.mjs', 'mapstage-story.test.mjs', 'mapstage-look.test.mjs', 'mapstage-play.test.mjs', 'mapstage-board.test.mjs']) {
-  const run = spawnSync(process.execPath, [join(root, 'assets', test)], {
-    encoding: 'utf8',
-  });
+function runUnitTest(label, absPath) {
+  if (!existsSync(absPath)) {
+    console.error('MISS ' + label);
+    ok = false;
+    return;
+  }
+  const run = spawnSync(process.execPath, [absPath], { encoding: 'utf8' });
   if (run.stdout) process.stdout.write(run.stdout);
   if (run.stderr) process.stderr.write(run.stderr);
-  if (run.status !== 0) {
-    console.error('FAIL ' + test);
+  if (run.error || run.status !== 0) {
+    console.error('FAIL ' + label);
     ok = false;
   }
 }
 
-// 官网 site/：必需文件 + 纯函数单测（md 渲染、stage-kit 几何 / 镜头）
+const tunerAndRuntimeTests = [
+  'assets/isolate-skirt-seam.test.mjs',
+  'assets/map-fx.test.mjs',
+  'assets/tuner-modules.test.mjs',
+  'assets/tuner-vector.test.mjs',
+  'assets/mapstage-story.test.mjs',
+  'assets/mapstage-look.test.mjs',
+  'assets/mapstage-play.test.mjs',
+  'assets/mapstage-board.test.mjs',
+  'assets/mapstage-hosts.test.mjs',
+  'assets/region-isolate.test.mjs',
+  'assets/region-isolate-data.test.mjs',
+  'assets/terrain-island.test.mjs',
+  'assets/vector-paint.test.mjs',
+  '../runtime/benchmark-vector-tuning.test.mjs',
+  '../runtime/qa.test.mjs',
+  '../runtime/shoot.test.mjs',
+  '../runtime/render.test.mjs',
+];
+for (const rel of tunerAndRuntimeTests) {
+  runUnitTest(rel, join(root, rel));
+}
+
+// 官网 site/：必需文件 + 纯函数单测（md 渲染、stage-kit 几何 / 镜头、site / serve / build）
 {
   const site = join(root, '..', 'site');
   const siteRequired = [
@@ -398,14 +494,8 @@ for (const test of ['isolate-skirt-seam.test.mjs', 'map-fx.test.mjs', 'tuner-mod
       }
     }
   }
-  for (const test of ['md.test.mjs', 'stage-kit.test.mjs']) {
-    const run = spawnSync(process.execPath, [join(site, 'assets', test)], { encoding: 'utf8' });
-    if (run.stdout) process.stdout.write(run.stdout);
-    if (run.stderr) process.stderr.write(run.stderr);
-    if (run.status !== 0) {
-      console.error('FAIL site/assets/' + test);
-      ok = false;
-    }
+  for (const rel of ['assets/md.test.mjs', 'assets/stage-kit.test.mjs', 'assets/site.test.mjs', 'serve.test.mjs', 'build.test.mjs']) {
+    runUnitTest('site/' + rel, join(site, rel));
   }
   console.log('OK  site/ files, example pages, docs sources');
 }
@@ -414,48 +504,87 @@ for (const test of ['isolate-skirt-seam.test.mjs', 'map-fx.test.mjs', 'tuner-mod
 // U+FFFD or runs of '?' and ate the following quote or '<', silently breaking the
 // whole inline tuner script. Catch that before it ships.
 {
-  // tuner/ + site/ + references/ + SKILL.md（含未提交的新文件），vendor 除外
+  // tuner/ + site/ + references/ + runtime/ + schemas/ + templates/ + agents/ + SKILL.md（含未提交的新文件），vendor 除外
   const pkg = join(root, '..');
-  const textFiles = spawnSync(
+  const gitRun = spawnSync(
     'git',
-    ['ls-files', '--cached', '--others', '--exclude-standard', '--', '*.html', '*.js', '*.mjs', '*.cjs', '*.css', '*.json', '*.md', '*.yaml'],
+    ['-c', 'core.quotepath=off', 'ls-files', '--cached', '--others', '--exclude-standard', '--', '*.html', '*.js', '*.mjs', '*.cjs', '*.css', '*.json', '*.md', '*.yaml', '*.ts', '*.tsx'],
     { cwd: pkg, encoding: 'utf8' }
-  ).stdout.split('\n').filter((f) =>
-    f && existsSync(join(pkg, f)) &&
-    (/^(tuner|site|references|agents)\//.test(f) || f === 'SKILL.md') &&
-    !f.startsWith('tuner/vendor/')
   );
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let encOk = true;
-  for (const rel of textFiles) {
-    const buf = readFileSync(join(pkg, rel));
-    let text;
-    try {
-      text = decoder.decode(buf);
-    } catch (e) {
-      console.error('FAIL ' + rel + ' is not valid UTF-8');
-      encOk = false;
-      continue;
-    }
-    if (text.includes(String.fromCharCode(0xfffd)) || /[?]{4}/.test(text)) {
-      console.error('FAIL ' + rel + ' contains U+FFFD or a run of 4+ question marks (mangled CJK)');
-      encOk = false;
-    }
-    if (rel.endsWith('.html')) {
-      const re = /<script>([\s\S]*?)<\/script>/g;
-      let m;
-      while ((m = re.exec(text))) {
+  if (gitRun.error || gitRun.status !== 0) {
+    console.error('FAIL git ls-files failed: ' + (gitRun.error ? gitRun.error.message : (gitRun.stderr || '').trim()));
+    ok = false;
+  } else {
+    const textFiles = gitRun.stdout.split('\n').filter((f) =>
+      f && existsSync(join(pkg, f)) &&
+      (/^(tuner|site|references|runtime|schemas|templates|agents)\//.test(f) || f === 'SKILL.md') &&
+      !f.startsWith('tuner/vendor/')
+    );
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let encOk = true;
+    let inlineScripts = 0;
+    let jsFiles = 0;
+    for (const rel of textFiles) {
+      const buf = readFileSync(join(pkg, rel));
+      let text;
+      try {
+        text = decoder.decode(buf);
+      } catch (e) {
+        console.error('FAIL ' + rel + ' is not valid UTF-8');
+        encOk = false;
+        continue;
+      }
+      if (text.includes(String.fromCharCode(0xfffd)) || /[?]{4}/.test(text)) {
+        console.error('FAIL ' + rel + ' contains U+FFFD or a run of 4+ question marks (mangled CJK)');
+        encOk = false;
+      }
+      if (rel.endsWith('.html')) {
+        const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+        let m;
+        while ((m = re.exec(text))) {
+          const attrs = m[1] || '';
+          if (/\bsrc\s*=/i.test(attrs)) continue;
+          const typeMatch = /\btype\s*=\s*(['"]?)([^'"\s>]+)\1/i.exec(attrs);
+          const mime = typeMatch ? typeMatch[2].toLowerCase() : '';
+          if (mime === 'application/json' || mime === 'application/ld+json' || mime === 'importmap') {
+            try {
+              JSON.parse(m[2]);
+            } catch (e) {
+              console.error('FAIL ' + rel + ' inline JSON <script> does not parse: ' + e.message);
+              encOk = false;
+            }
+            continue;
+          }
+          if (mime && mime !== 'text/javascript' && mime !== 'application/javascript' && mime !== 'module') continue;
+          inlineScripts++;
+          if (mime === 'module') {
+            const chk = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: m[2], encoding: 'utf8' });
+            if (chk.error || chk.status !== 0) {
+              console.error('FAIL ' + rel + ' inline module <script> does not parse: ' + (chk.stderr || '').trim());
+              encOk = false;
+            }
+          } else {
+            try {
+              new vm.Script(m[2], { filename: rel });
+            } catch (e) {
+              console.error('FAIL ' + rel + ' inline <script> does not parse: ' + e.message);
+              encOk = false;
+            }
+          }
+        }
+      } else if (rel.endsWith('.js') || rel.endsWith('.cjs')) {
+        jsFiles++;
         try {
-          new vm.Script(m[1], { filename: rel });
+          new vm.Script(text, { filename: rel });
         } catch (e) {
-          console.error('FAIL ' + rel + ' inline <script> does not parse: ' + e.message);
+          console.error('FAIL ' + rel + ' JS does not parse: ' + e.message);
           encOk = false;
         }
       }
     }
+    if (encOk) console.log('OK  ' + textFiles.length + ' text files are clean UTF-8; ' + inlineScripts + ' inline scripts & ' + jsFiles + ' JS files parse');
+    else ok = false;
   }
-  if (encOk) console.log('OK  ' + textFiles.length + ' text files are clean UTF-8; inline scripts parse');
-  else ok = false;
 }
 
 if (!ok) {

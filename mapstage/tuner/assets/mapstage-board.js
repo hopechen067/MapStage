@@ -142,10 +142,19 @@
 
     return MS.mount(el, { preset: opts.preset, story: story, interactive: true, preserve: opts.preserve, expose: false }).then(function (stage) {
       var map = stage.map;
+      var destroyed = false;
       // 外层布局可能在挂载后才排好：容器一变就让地图跟上
-      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function () { map.resize(); }).observe(el);
+      var ro = null;
+      var RO = root.ResizeObserver || (typeof ResizeObserver !== 'undefined' ? ResizeObserver : null);
+      if (RO) {
+        ro = new RO(function () { if (!destroyed) map.resize(); });
+        ro.observe(el);
+      }
       map.resize();
-      if (!o.rotate) { map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); }
+      if (!o.rotate) {
+        if (map.dragRotate) map.dragRotate.disable();
+        if (map.touchZoomRotate) map.touchZoomRotate.disableRotation();
+      }
 
       var empty = { type: 'FeatureCollection', features: [] };
       map.addSource('board-links', { type: 'geojson', data: empty });
@@ -162,15 +171,38 @@
       var cities = {};
       var linkStyle = null;
       var badges = {};
+      var badgeMarkers = {};
       var handlers = { pick: [], hover: [] };
+      var marchRaf = null;
+      var marchTimer = null;
+      var marchResolve = null;
+
+      function cancelMarch() {
+        var caf = (root && root.cancelAnimationFrame) || (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null);
+        if (marchRaf != null) {
+          if (caf) caf(marchRaf);
+          marchRaf = null;
+        }
+        if (marchTimer != null) {
+          clearTimeout(marchTimer);
+          marchTimer = null;
+        }
+        if (marchResolve) {
+          var done = marchResolve;
+          marchResolve = null;
+          done();
+        }
+      }
 
       function badgeEl(id) {
         if (badges[id]) return badges[id];
-        var b = document.createElement('div');
+        var doc = (root && root.document) || document;
+        var b = doc.createElement('div');
         b.className = 'ms-badge';
         b.style.cssText = 'font:700 11px/1 ui-monospace,Consolas,monospace;color:#fff;padding:2px 4px;border-radius:3px;pointer-events:none;box-shadow:0 0 0 1px #efe6d2';
-        new root.maplibregl.Marker({ element: b, anchor: 'top', offset: [0, 9] }).setLngLat(byId[id].lngLat).addTo(map);
+        var marker = new root.maplibregl.Marker({ element: b, anchor: 'top', offset: [0, 9] }).setLngLat(byId[id].lngLat).addTo(map);
         badges[id] = b;
+        badgeMarkers[id] = marker;
         return b;
       }
 
@@ -196,22 +228,27 @@
         return nearestSite(sites.map(function (s) { var p = map.project(s.lngLat); return { id: s.id, x: p.x, y: p.y }; }), point, o.pickRadius);
       }
 
-      function emit(type, e) {
-        var id = pickAt(e.point);
+      function emit(type, e, id) {
         handlers[type].forEach(function (fn) { fn({ id: id, site: id ? byId[id] : null, lngLat: e.lngLat, point: e.point, originalEvent: e.originalEvent }); });
       }
-      map.on('click', function (e) { emit('pick', e); });
+      map.on('click', function (e) {
+        if (!handlers.pick.length) return;
+        emit('pick', e, pickAt(e.point));
+      });
       var lastHover;
       map.on('mousemove', function (e) {
         if (!handlers.hover.length) return;
         var id = pickAt(e.point);
         map.getCanvas().style.cursor = id ? 'pointer' : '';
-        if (id !== lastHover) { lastHover = id; emit('hover', e); }
+        if (id !== lastHover) { lastHover = id; emit('hover', e, id); }
       });
 
       function fit(ids, fopts) {
         fopts = fopts || {};
-        var pts = (ids || sites.map(function (s) { return s.id; })).map(function (id) { return byId[id].lngLat; });
+        var list = ids == null ? sites.map(function (s) { return s.id; }) : (Array.isArray(ids) ? ids : []);
+        var pts = [];
+        list.forEach(function (id) { if (byId[id]) pts.push(byId[id].lngLat); });
+        if (!pts.length) return;
         // 自己按 pitch / bearing 算机位：map.fitBounds 在 MapLibre 5.6 下不计俯仰，近处的点会被裁掉
         var c = map.getContainer();
         var cam = MS.fitCamera(pts, {
@@ -242,29 +279,59 @@
         },
         /** 行军动画：from → to 画一条推进线，结束后收起。返回 Promise */
         march: function (from, to, mopts) {
+          if (destroyed || !byId[from] || !byId[to]) return Promise.resolve();
+          cancelMarch();
           mopts = mopts || {};
           var coords = MS.shapeRoute([byId[from].lngLat, byId[to].lngLat], mopts.curve || 'auto');
           var ms = mopts.ms != null ? mopts.ms : 520;
           var color = mopts.color || '#b3332a';
           var src = map.getSource('board-fx');
+          if (!src) return Promise.resolve();
+          var raf = (root && root.requestAnimationFrame) || requestAnimationFrame;
           return new Promise(function (done) {
-            var t0 = performance.now();
+            marchResolve = done;
+            var t0 = root && root.performance ? root.performance.now() : performance.now();
             function step(now) {
+              marchRaf = null;
+              if (destroyed || marchResolve !== done) return;
               var p = ms > 0 ? Math.min(1, (now - t0) / ms) : 1;
               src.setData({ type: 'Feature', properties: { color: color }, geometry: { type: 'LineString', coordinates: MS.sliceRoute(coords, MS.smoothstep(p)).line } });
-              if (p < 1) requestAnimationFrame(step);
-              else setTimeout(function () { src.setData(empty); done(); }, mopts.hold != null ? mopts.hold : 160);
+              if (p < 1) {
+                marchRaf = raf(step);
+              } else {
+                marchTimer = setTimeout(function () {
+                  marchTimer = null;
+                  if (destroyed || marchResolve !== done) return;
+                  src.setData(empty);
+                  marchResolve = null;
+                  done();
+                }, mopts.hold != null ? mopts.hold : 160);
+              }
             }
-            requestAnimationFrame(step);
+            marchRaf = raf(step);
           });
         },
         fit: fit,
         /** 镜头推到某地 */
         focus: function (id, fopts) {
+          if (!byId[id]) return;
           fopts = fopts || {};
           map.easeTo({ center: byId[id].lngLat, zoom: fopts.zoom != null ? fopts.zoom : Math.max(map.getZoom(), 6.5), duration: fopts.duration != null ? fopts.duration : 600 });
         },
-        destroy: function () { stage.destroy(); },
+        destroy: function () {
+          if (destroyed) return;
+          destroyed = true;
+          cancelMarch();
+          if (ro) { ro.disconnect(); ro = null; }
+          Object.keys(badgeMarkers).forEach(function (id) {
+            try { if (badgeMarkers[id] && typeof badgeMarkers[id].remove === 'function') badgeMarkers[id].remove(); } catch (e) { /* ignore */ }
+          });
+          badgeMarkers = {};
+          badges = {};
+          handlers.pick = [];
+          handlers.hover = [];
+          stage.destroy();
+        },
       };
       drawLinks();
       drawCities();

@@ -57414,6 +57414,7 @@ function drawCustom(painter, sourceCache, layer, renderOptions) {
  */
 function bindAntiqueTerrainClip(context, gl, uniformValues) {
     const clip = typeof globalThis !== 'undefined' ? globalThis.__antiqueTerrainClip : null;
+    context.activeTexture.set(gl.TEXTURE4);
     if (!context.__antiqueClipDummy) {
         const dummy = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, dummy);
@@ -57424,7 +57425,6 @@ function bindAntiqueTerrainClip(context, gl, uniformValues) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
         context.__antiqueClipDummy = dummy;
     }
-    context.activeTexture.set(gl.TEXTURE4);
     const tex = clip && clip.enabled && clip.texture ? clip.texture : context.__antiqueClipDummy;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     uniformValues.u_clip = 4;

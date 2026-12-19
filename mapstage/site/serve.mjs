@@ -2,7 +2,7 @@
 // 与 GitHub Pages 布局一致：/ → site/，/studio/ → tuner/，/references/ → references/
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { dirname, extname, join, normalize, sep } from 'node:path';
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,15 +28,22 @@ const TYPES = {
   '.bin': 'application/octet-stream',
 };
 
-export function resolvePath(urlPath) {
-  const clean = decodeURIComponent(urlPath.split('?')[0].split('#')[0]);
-  for (const [prefix, dir] of MOUNTS) {
+export function resolvePath(urlPath, mounts = MOUNTS) {
+  let clean;
+  try {
+    clean = decodeURIComponent(String(urlPath || '/').split('?')[0].split('#')[0]);
+  } catch {
+    return null;
+  }
+  if (!clean.startsWith('/') || clean.startsWith('//') || clean.includes('\0')) return null;
+  for (const [prefix, rawDir] of mounts) {
+    const dir = resolve(rawDir);
     if (prefix !== '/' && clean === prefix.slice(0, -1)) return { redirect: prefix };
     if (!clean.startsWith(prefix)) continue;
     const rel = normalize(clean.slice(prefix.length));
-    if (rel.startsWith('..')) return null;
-    let file = join(dir, rel);
-    if (!file.startsWith(dir)) return null;
+    if (rel === '..' || rel.startsWith('..' + sep) || rel.startsWith('../') || rel.startsWith('..\\')) return null;
+    let file = resolve(dir, rel.replace(/^[/\\]+/, ''));
+    if (file !== dir && !file.startsWith(dir + sep)) return null;
     if (existsSync(file) && statSync(file).isDirectory()) {
       if (!clean.endsWith('/')) return { redirect: clean + '/' };
       file = join(file, 'index.html');
@@ -46,7 +53,26 @@ export function resolvePath(urlPath) {
   return null;
 }
 
-function serve(req, res) {
+export function parseRange(header, size) {
+  if (typeof header !== 'string' || !Number.isInteger(size) || size <= 0) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let start;
+  let end;
+  if (m[1] === '') {
+    const suffix = Number(m[2]);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= size || start > end) return null;
+  return { start, end };
+}
+
+export function serve(req, res) {
   const hit = resolvePath(req.url || '/');
   if (hit && hit.redirect) {
     res.writeHead(301, { Location: hit.redirect });
@@ -58,14 +84,48 @@ function serve(req, res) {
     res.end('404 ' + req.url);
     return;
   }
-  res.writeHead(200, {
+  const st = statSync(hit.file);
+  if (!st.isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('404 ' + req.url);
+    return;
+  }
+  const size = st.size;
+  const baseHeaders = {
     'Content-Type': TYPES[extname(hit.file).toLowerCase()] || 'application/octet-stream',
     'Cache-Control': 'no-cache',
-  });
+    'Accept-Ranges': 'bytes',
+  };
+  const rangeHeader = req.headers && req.headers.range;
+  if (rangeHeader) {
+    const parsed = parseRange(rangeHeader, size);
+    if (!parsed) {
+      res.writeHead(416, { ...baseHeaders, 'Content-Range': 'bytes */' + size });
+      res.end();
+      return;
+    }
+    const { start, end } = parsed;
+    res.writeHead(206, {
+      ...baseHeaders,
+      'Content-Range': 'bytes ' + start + '-' + end + '/' + size,
+      'Content-Length': end - start + 1,
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    createReadStream(hit.file, { start, end }).pipe(res);
+    return;
+  }
+  res.writeHead(200, { ...baseHeaders, 'Content-Length': size });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
   createReadStream(hit.file).pipe(res);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv[1])) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const port = Number(process.env.PORT || 8770);
   createServer(serve).listen(port, '127.0.0.1', () => {
     console.log('MapStage site → http://127.0.0.1:' + port + '/');

@@ -25,18 +25,41 @@ const SMALL_W = 96;
 const SMALL_H = 54;
 
 export function defaults(o = {}) {
-  return {
+  const voidStepRaw = o.voidStep != null ? o.voidStep : o['void-step'];
+  const voidTolRaw = o.voidTol != null ? o.voidTol : o['void-tol'];
+  const voidColorRaw = o.voidColor != null ? o.voidColor : o['void-color'];
+  let voidColor = null;
+  if (Array.isArray(voidColorRaw)) {
+    const parts = voidColorRaw.map(Number);
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) {
+      throw new Error('voidColor 必须是长度为 3 的 RGB 数组（0..255）');
+    }
+    voidColor = parts;
+  } else if (typeof voidColorRaw === 'string' && voidColorRaw.trim()) {
+    const parts = voidColorRaw.split(',').map((s) => Number(s.trim()));
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) {
+      throw new Error('--void-color 必须是 r,g,b（0..255），收到：' + voidColorRaw);
+    }
+    voidColor = parts;
+  }
+  const out = {
     cut: o.cut != null ? Number(o.cut) : 28,
     freeze: o.freeze != null ? Number(o.freeze) : 3,
     void: o.void != null ? Number(o.void) : 0.005,
-    voidTol: o.voidTol != null ? Number(o.voidTol) : 8,
-    voidStep: o.voidStep != null ? Number(o.voidStep) : 1,
+    voidTol: voidTolRaw != null ? Number(voidTolRaw) : 8,
+    voidStep: voidStepRaw != null ? Number(voidStepRaw) : 1,
     compliance: o.compliance !== false,
     exports: o.exports !== false,
-    voidColor: o.voidColor || null,
+    voidColor,
     base: String(o.base || 'http://127.0.0.1:8770').replace(/\/$/, ''),
     story: o.story || null,
   };
+  if (!Number.isFinite(out.cut) || out.cut < 0) throw new Error('--cut 必须是非负数');
+  if (!Number.isFinite(out.freeze) || out.freeze <= 0) throw new Error('--freeze 必须是正数');
+  if (!Number.isFinite(out.void) || out.void < 0 || out.void > 1) throw new Error('--void 必须在 0..1 之间');
+  if (!Number.isFinite(out.voidTol) || out.voidTol < 0) throw new Error('--void-tol 必须是非负数');
+  if (!Number.isInteger(out.voidStep) || out.voidStep < 1) throw new Error('--void-step 必须是正整数');
+  return out;
 }
 
 /** 相邻缩略图的灰度平均绝对差。 */
@@ -304,20 +327,72 @@ export function summarize(r) {
   ].filter(Boolean).join('\n');
 }
 
+const QA_VALUE_FLAGS = {
+  '--base': 'base',
+  '--cut': 'cut',
+  '--freeze': 'freeze',
+  '--void': 'void',
+  '--void-step': 'voidStep',
+  '--voidStep': 'voidStep',
+  '--void-tol': 'voidTol',
+  '--voidTol': 'voidTol',
+  '--void-color': 'voidColor',
+  '--voidColor': 'voidColor',
+  '--story': 'story',
+};
+
+const QA_USAGE = '用法：node runtime/qa.mjs <frames-dir> [--base url] [--cut 28] [--freeze 3] [--void 0.005] [--void-step 1] [--no-compliance] [--no-export]';
+
+export function parseCli(argv) {
+  const raw = {};
+  const positionals = [];
+  let afterDash = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (afterDash) {
+      positionals.push(a);
+      continue;
+    }
+    if (a === '--') {
+      afterDash = true;
+      continue;
+    }
+    if (a === '--no-compliance') {
+      raw.compliance = false;
+      continue;
+    }
+    if (a === '--no-export') {
+      raw.exports = false;
+      continue;
+    }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      const flag = eq >= 0 ? a.slice(0, eq) : a;
+      const key = QA_VALUE_FLAGS[flag];
+      if (!key) throw new Error('不认识的参数：' + flag);
+      let val;
+      if (eq >= 0) {
+        val = a.slice(eq + 1);
+        if (val === '') throw new Error('参数 ' + flag + ' 缺少值');
+      } else {
+        val = argv[++i];
+        if (val == null || val === '' || val.startsWith('--')) throw new Error('参数 ' + flag + ' 缺少值');
+      }
+      raw[key] = val;
+      continue;
+    }
+    positionals.push(a);
+  }
+  if (positionals.length === 0) throw new Error(QA_USAGE);
+  if (positionals.length > 1) throw new Error('多余的位置参数：' + positionals.slice(1).join(' '));
+  return { dir: positionals[0], options: defaults(raw) };
+}
+
 const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   try {
-    const argv = process.argv.slice(2);
-    const dir = argv.find((a) => !a.startsWith('--'));
-    if (!dir) throw new Error('用法：node runtime/qa.mjs <frames-dir> [--base url] [--cut 28] [--freeze 3] [--void 0.005] [--no-compliance] [--no-export]');
-    const raw = {};
-    for (let i = 0; i < argv.length; i++) {
-      const a = argv[i];
-      if (a === '--no-compliance') raw.compliance = false;
-      else if (a === '--no-export') raw.exports = false;
-      else if (a.startsWith('--')) raw[a.slice(2)] = argv[++i];
-    }
-    const r = await qa(dir, raw);
+    const { dir, options } = parseCli(process.argv.slice(2));
+    const r = await qa(dir, options);
     console.log(summarize(r));
     process.exit(r.ok ? 0 : 1);
   } catch (e) {

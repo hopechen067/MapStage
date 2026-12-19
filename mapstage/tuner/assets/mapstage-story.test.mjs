@@ -251,4 +251,351 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
   assert.deepEqual(M.normPadding(10), { left: 10, top: 10, right: 10, bottom: 10 });
 }
 
+// fitCamera 边界：空点集、零尺寸视口、安全区坍塌不产生 NaN 或 -33.25
+{
+  const empty = M.fitCamera([], { width: 800, height: 600, pitch: 30, bearing: 15, maxZoom: 8 });
+  assert.ok(Number.isFinite(empty.center[0]) && Number.isFinite(empty.center[1]), 'empty points center finite');
+  assert.ok(Number.isFinite(empty.zoom) && empty.zoom > 0 && empty.zoom <= 8, 'empty points zoom sensible: ' + empty.zoom);
+  assert.equal(empty.pitch, 30);
+  assert.equal(empty.bearing, 15);
+
+  const zeroW = M.fitCamera([[102, 37], [100, 39]], { width: 0, height: 600, pitch: 40 });
+  assert.ok(Number.isFinite(zeroW.center[0]) && Math.abs(zeroW.center[0] - 101) < 0.01);
+  assert.ok(Number.isFinite(zeroW.zoom) && zeroW.zoom >= 0, 'zero width zoom sensible: ' + zeroW.zoom);
+
+  const zeroH = M.fitCamera([[102, 37], [100, 39]], { width: 800, height: 0, pitch: 40 });
+  assert.ok(Number.isFinite(zeroH.zoom) && zeroH.zoom >= 0);
+
+  const collapsed = M.fitCamera([[102, 37], [100, 39]], { width: 100, height: 100, padding: { left: 60, right: 60, top: 10, bottom: 10 } });
+  assert.ok(Number.isFinite(collapsed.zoom) && collapsed.zoom >= 0);
+}
+
+// cameraAt：最短角路径朝向插值 + 单镜头 / 尾镜头 push/tilt 沿 [shot.t, duration] 平滑推进
+{
+  // 170° → -170° 最短弧为 +20°，中点经过 180° 而非 0°
+  const bShots = [
+    { t: 0, center: [100, 30], zoom: 5, bearing: 170 },
+    { t: 10, center: [100, 30], zoom: 5, bearing: -170, move: 2 },
+  ];
+  const bMid = M.cameraAt(bShots, 9);
+  assert.equal(Math.abs(bMid.bearing), 180, '170 -> -170 midpoint crosses 180, got ' + bMid.bearing);
+  const bQ = M.cameraAt(bShots, 9.5);
+  assert.ok(bQ.bearing < -170 && bQ.bearing > -180, '170 -> -170 3/4 wraps into [-180, 180], got ' + bQ.bearing);
+  assert.equal(M.cameraAt(bShots, 10).bearing, -170);
+
+  // -170° → 170° 最短弧为 -20°
+  const bRev = [
+    { t: 0, center: [100, 30], zoom: 5, bearing: -170 },
+    { t: 10, center: [100, 30], zoom: 5, bearing: 170, move: 2 },
+  ];
+  assert.equal(Math.abs(M.cameraAt(bRev, 9).bearing), 180);
+  assert.equal(M.cameraAt(bRev, 10).bearing, 170);
+
+  // 350° → 10° 最短弧为 +20°，中点经过 0° 而非 180°
+  const b360 = [
+    { t: 0, center: [100, 30], zoom: 5, bearing: 350 },
+    { t: 10, center: [100, 30], zoom: 5, bearing: 10, move: 2 },
+  ];
+  assert.equal(M.cameraAt(b360, 9).bearing, 0);
+  assert.equal(M.cameraAt(b360, 10).bearing, 10);
+
+  // 单镜头 push / tilt 沿 [shot.t, duration] 平滑推进，不再在 t > shot.t 时瞬跳 0→1
+  const single = [{ t: 0, center: [100, 30], zoom: 5, pitch: 20, push: 0.4, tilt: 10 }];
+  assert.equal(M.cameraAt(single, 0, 10).zoom, 5);
+  assert.equal(M.cameraAt(single, 0, 10).pitch, 20);
+  const midSingle = M.cameraAt(single, 5, 10);
+  assert.ok(Math.abs(midSingle.zoom - 5.2) < 1e-9, 'single-shot midpoint zoom 5.2, got ' + midSingle.zoom);
+  assert.ok(Math.abs(midSingle.pitch - 25) < 1e-9, 'single-shot midpoint pitch 25, got ' + midSingle.pitch);
+  const earlySingle = M.cameraAt(single, 1, 10);
+  assert.ok(earlySingle.zoom > 5 && earlySingle.zoom < 5.05, 'no instant snap at t=1: ' + earlySingle.zoom);
+  assert.equal(M.cameraAt(single, 10, 10).zoom, 5.4);
+  assert.equal(M.cameraAt(single, 10, 10).pitch, 30);
+
+  // 多镜头尾镜头同样平滑推进
+  const multi = [
+    { t: 0, center: [100, 30], zoom: 4 },
+    { t: 6, center: [104, 34], zoom: 5, pitch: 30, move: 2, push: 0.2, tilt: 6 },
+  ];
+  assert.equal(M.cameraAt(multi, 6, 10).zoom, 5);
+  assert.ok(Math.abs(M.cameraAt(multi, 8, 10).zoom - 5.1) < 1e-9);
+  assert.ok(Math.abs(M.cameraAt(multi, 8, 10).pitch - 33) < 1e-9);
+  assert.equal(M.cameraAt(multi, 10, 10).zoom, 5.2);
+}
+
+// luminance：支持 #rgb、#rrggbb、rgb() / rgba()
+{
+  assert.ok(Math.abs(M.luminance('#fff') - 1) < 1e-9);
+  assert.equal(M.luminance('#000'), 0);
+  assert.ok(Math.abs(M.luminance('#abc') - M.luminance('#aabbcc')) < 1e-9);
+  assert.ok(Math.abs(M.luminance('rgb(255, 255, 255)') - 1) < 1e-9);
+  assert.equal(M.luminance('rgba(0, 0, 0, 0.5)'), 0);
+  assert.ok(Math.abs(M.luminance('rgba(50,118,138,0.9)') - M.luminance('#32768a')) < 1e-9);
+  assert.ok(Math.abs(M.luminance('rgb(255 255 255 / 0.4)') - 1) < 1e-9);
+  assert.ok(Math.abs(M.luminance('rgb(100%, 100%, 100%)') - 1) < 1e-9);
+  assert.equal(M.luminance('not-a-color'), 0);
+  assert.ok(M.contrastRatio('#000', 'rgb(255,255,255)') > 20.9);
+}
+
+// 导出合并安全 + loadScript 去重 + seek 串行 + mount/destroy 清理
+{
+  const vm = await import('node:vm');
+  const storySrc = readFileSync(join(here, 'mapstage-story.js'), 'utf8');
+  const VP = require('./vector-paint.js');
+  const TV = require('./tuner-vector.js');
+  const Fx = require('./map-fx.js');
+
+  function makeEl(tag = 'div') {
+    const classes = new Set();
+    const attrs = {};
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      children: [],
+      parentNode: null,
+      clientWidth: 1280,
+      clientHeight: 720,
+      offsetHeight: 0,
+      style: {
+        setProperty(k, v) { this[k] = v; },
+      },
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        contains(c) { return classes.has(c); },
+      },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k]; },
+      appendChild(child) {
+        child.parentNode = el;
+        el.children.push(child);
+        return child;
+      },
+      removeChild(child) {
+        const i = el.children.indexOf(child);
+        if (i >= 0) el.children.splice(i, 1);
+        child.parentNode = null;
+      },
+      remove() {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      },
+      querySelector() { return null; },
+    };
+    return el;
+  }
+
+  function makeSandbox(opts = {}) {
+    const head = makeEl('head');
+    const scripts = [];
+    const doc = {
+      head: {
+        appendChild(s) {
+          if (s.tagName === 'SCRIPT') scripts.push(s);
+          return head.appendChild(s);
+        },
+        children: head.children,
+      },
+      createElement(tag) { return makeEl(tag); },
+      createTextNode(v) { return { nodeValue: v }; },
+      getElementById() { return null; },
+      fonts: { ready: Promise.resolve() },
+    };
+    const maps = [];
+    class FakeMarker {
+      constructor(o) { this.el = o.element; this.lngLat = null; }
+      setLngLat(ll) { this.lngLat = ll; return this; }
+      getLngLat() { return this.lngLat; }
+      setRotation() { return this; }
+      addTo() { return this; }
+    }
+    class FakeMap {
+      constructor(cfg) {
+        this.cfg = cfg;
+        this.removed = false;
+        this.listeners = {};
+        this.layers = {};
+        this.sources = {};
+        this.style = { _loaded: false, layers: [], zoomHistory: { first: false } };
+        this.jumpCalls = [];
+        this._boundsOk = opts.boundsOk !== false;
+        maps.push(this);
+      }
+      on(ev, fn) { (this.listeners[ev] ||= []).push({ fn, once: false }); }
+      once(ev, fn) { (this.listeners[ev] ||= []).push({ fn, once: true }); }
+      off(ev, fn) {
+        if (!this.listeners[ev]) return;
+        this.listeners[ev] = this.listeners[ev].filter((x) => x.fn !== fn);
+      }
+      emit(ev, payload) {
+        const list = (this.listeners[ev] || []).slice();
+        this.listeners[ev] = (this.listeners[ev] || []).filter((x) => !x.once);
+        list.forEach((x) => x.fn(payload));
+      }
+      addSource(id, s) {
+        this.sources[id] = { spec: s, setData(d) { this.data = d; } };
+      }
+      getSource(id) { return this.sources[id]; }
+      isSourceLoaded() { return true; }
+      addLayer(l) { this.layers[l.id] = l; }
+      getLayer(id) { return this.layers[id]; }
+      getLayoutProperty(id, k) { return this.layers[id] && this.layers[id].layout && this.layers[id].layout[k]; }
+      setLayoutProperty(id, k, v) { if (this.layers[id]) { this.layers[id].layout = this.layers[id].layout || {}; this.layers[id].layout[k] = v; } }
+      getStyle() { return { layers: Object.values(this.layers) }; }
+      getContainer() { return this.cfg.container; }
+      getBounds() { return { contains: () => this._boundsOk }; }
+      jumpTo(o) { this.jumpCalls.push(o); }
+      triggerRepaint() {}
+      remove() { this.removed = true; }
+    }
+    const hostsSentinel = { listen() {} };
+    const ctx = {
+      console,
+      URL,
+      setTimeout,
+      clearTimeout,
+      Promise,
+      document: doc,
+      getComputedStyle: () => ({ position: 'static' }),
+      location: { href: 'http://localhost/studio/' },
+      MapStage: { hosts: hostsSentinel },
+      AntiqueVectorPaint: VP,
+      AntiqueMapFx: Object.assign({}, Fx, opts.fxOverride || {}),
+      maplibregl: { Map: FakeMap, Marker: FakeMarker },
+    };
+    if (opts.withTV !== false) ctx.AntiqueTunerVector = TV;
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    vm.runInNewContext(storySrc, ctx);
+    return { ctx, doc, scripts, maps, hostsSentinel, makeEl };
+  }
+
+  const miniStory = {
+    version: 1,
+    id: 'mini',
+    duration: 10,
+    sites: [{ id: 'a', name: '甲', lngLat: [104, 35] }],
+    shots: [{ t: 0, center: [104, 35], zoom: 5, push: 0.4 }],
+  };
+
+  // 1) Export merge safety: pre-existing MapStage.hosts preserved
+  {
+    const { ctx, hostsSentinel } = makeSandbox();
+    assert.equal(ctx.MapStage.hosts, hostsSentinel, 'pre-existing MapStage.hosts preserved');
+    assert.equal(typeof ctx.MapStage.mount, 'function');
+  }
+
+  // 2) loadScript deduplicates concurrent in-flight script loads per URL
+  {
+    const { ctx, scripts, maps, makeEl } = makeSandbox({ withTV: false });
+    const sWithLook = Object.assign({}, miniStory, { look: { basemap: 'qinglv' } });
+    const p1 = ctx.MapStage.mount(makeEl(), { story: sWithLook, assetBase: 'http://localhost/studio/' });
+    const p2 = ctx.MapStage.mount(makeEl(), { story: sWithLook, assetBase: 'http://localhost/studio/' });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(scripts.length, 1, 'concurrent mounts inject only 1 script tag');
+    ctx.AntiqueTunerVector = TV;
+    scripts[0].onload();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(maps.length, 2);
+    maps.forEach((m) => m.emit('load'));
+    const [st1, st2] = await Promise.all([p1, p2]);
+    st1.destroy();
+    st2.destroy();
+  }
+
+  // 3) Fatal style-load error rejects mount() and cleans up DOM + map.remove()
+  {
+    const { ctx, maps, makeEl } = makeSandbox();
+    const container = makeEl();
+    const p = ctx.MapStage.mount(container, { story: miniStory });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(maps.length, 1);
+    maps[0].emit('error', { error: new Error('bad style json') });
+    await assert.rejects(p, /bad style json/);
+    assert.equal(maps[0].removed, true, 'map.remove() called on fatal load error');
+    assert.equal(container.classList.contains('ms-root'), false, 'ms-root removed on error');
+    assert.equal(container.children.length, 0, 'created DOM children removed on error');
+  }
+
+  // 4) Non-fatal tile error does NOT abort mount()
+  {
+    const { ctx, maps, makeEl } = makeSandbox();
+    const container = makeEl();
+    const p = ctx.MapStage.mount(container, { story: miniStory });
+    await new Promise((r) => setTimeout(r, 0));
+    maps[0].emit('error', { sourceId: 'openmaptiles', tile: {}, error: new Error('tile 404') });
+    maps[0].emit('load');
+    const stage = await p;
+    assert.equal(maps[0].removed, false);
+    stage.destroy();
+  }
+
+  // 5) Compliance failure rejects with StoryComplianceError and cleans up DOM + map.remove()
+  {
+    const { ctx, maps, makeEl } = makeSandbox({ boundsOk: false });
+    const container = makeEl();
+    const compStory = Object.assign({}, miniStory, { compliance: { full: [[0, 2]] } });
+    const p = ctx.MapStage.mount(container, { story: compStory });
+    await new Promise((r) => setTimeout(r, 0));
+    maps[0].emit('load');
+    await assert.rejects(p, (e) => e.name === 'StoryComplianceError');
+    assert.equal(maps[0].removed, true, 'map.remove() called on compliance error');
+    assert.equal(container.classList.contains('ms-root'), false, 'ms-root removed on compliance error');
+    assert.equal(container.children.length, 0, 'created DOM children removed on compliance error');
+  }
+
+  // 6) Concurrent seek() calls are serialized so out-of-order async waits cannot corrupt final state
+  {
+    const idleResolvers = [];
+    const { ctx, maps, makeEl } = makeSandbox({
+      fxOverride: {
+        waitIdle() {
+          return new Promise((r) => { idleResolvers.push(() => r({ ok: true, reason: 'idle' })); });
+        },
+      },
+    });
+    const container = makeEl();
+    const p = ctx.MapStage.mount(container, { story: miniStory });
+    await new Promise((r) => setTimeout(r, 0));
+    maps[0].emit('load');
+    const stage = await p;
+    maps[0].jumpCalls.length = 0;
+
+    const s1 = stage.seek(2);
+    const s2 = stage.seek(8);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(idleResolvers.length, 1, 'second seek waits until first finishes');
+    const zAt2 = maps[0].jumpCalls[maps[0].jumpCalls.length - 1].zoom;
+    assert.ok(zAt2 > 5 && zAt2 < 5.1, 'first seek rendered t=2');
+
+    idleResolvers[0]();
+    assert.equal(await s1, 2);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(idleResolvers.length, 2, 'second seek started after first resolved');
+    idleResolvers[1]();
+    assert.equal(await s2, 8);
+    const zAt8 = maps[0].jumpCalls[maps[0].jumpCalls.length - 1].zoom;
+    assert.ok(zAt8 > 5.3, 'final state is t=8, zoom=' + zAt8);
+
+    // destroy() cleans up root.__mapstageSeek / __mapstageDuration only if owned by this stage
+    assert.equal(ctx.__mapstageSeek, stage.seek);
+    assert.equal(ctx.__mapstageDuration, 10);
+
+    // Mount a second stage that takes over globals, then destroy first stage: second's globals stay intact
+    const p2 = ctx.MapStage.mount(makeEl(), { story: Object.assign({}, miniStory, { duration: 20 }) });
+    await new Promise((r) => setTimeout(r, 0));
+    maps[1].emit('load');
+    const stage2 = await p2;
+    assert.equal(ctx.__mapstageSeek, stage2.seek);
+    assert.equal(ctx.__mapstageDuration, 20);
+
+    stage.destroy();
+    assert.equal(ctx.__mapstageSeek, stage2.seek, 'destroying older stage does not clear newer stage globals');
+    assert.equal(ctx.__mapstageDuration, 20);
+
+    stage2.destroy();
+    assert.equal(ctx.__mapstageSeek, undefined, 'destroying owning stage removes __mapstageSeek');
+    assert.equal(ctx.__mapstageDuration, undefined, 'destroying owning stage removes __mapstageDuration');
+    await assert.rejects(stage2.seek(1), /已销毁/);
+  }
+}
+
 console.log('mapstage-story.test ok');

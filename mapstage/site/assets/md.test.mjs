@@ -65,9 +65,110 @@ const md = require('./md.js');
 }
 
 {
-  const { html } = md.render('- [x] 完成\n- [ ] 未完');
-  assert.match(html, /class="task done"/);
+  const { html } = md.render('- [x] 完成\n- [X] 大写完成\n- [~] 进行中\n- [ ] 未完');
+  assert.match(html, /class="task done"><\/span>完成/);
+  assert.match(html, /class="task done"><\/span>大写完成/);
+  assert.match(html, /class="task wip"><\/span>进行中/);
   assert.match(html, /class="task"><\/span>未完/);
+}
+
+{
+  // Ordered list with [~] task item (as used in roadmap.md)
+  const { html } = md.render('1. [x] 已完成\n2. [~] 合规与许可复核');
+  assert.match(html, /<ol><li><span class="task done"><\/span>已完成<\/li><li><span class="task wip"><\/span>合规与许可复核<\/li><\/ol>/);
+}
+
+{
+  // GFM strikethrough ~~text~~ (as used in compliance.md & tables)
+  const { html } = md.render('1. ~~十段线没有画出来~~ **已定**\n2. ~~`home.html` 展台文案~~ 与 ~~10~20~~ 保留 `~~代码内不动~~`');
+  assert.match(html, /<del>十段线没有画出来<\/del> <strong>已定<\/strong>/);
+  assert.match(html, /<del><code>home\.html<\/code> 展台文案<\/del>/);
+  assert.match(html, /<del>10~20<\/del>/);
+  assert.match(html, /<code>~~代码内不动~~<\/code>/);
+}
+
+{
+  // Fix double-escaping bug on link and image URLs with query params (& -> &amp;, NOT &amp;amp;)
+  const { html } = md.render(
+    '[搜索](https://example.com/q?a=1&b=2&c=3) ![图](https://example.com/i.png?w=100&h=200)'
+  );
+  assert.match(html, /<a href="https:\/\/example\.com\/q\?a=1&amp;b=2&amp;c=3" target="_blank" rel="noopener">搜索<\/a>/);
+  assert.match(html, /<img src="https:\/\/example\.com\/i\.png\?w=100&amp;h=200" alt="图" loading="lazy">/);
+  assert.doesNotMatch(html, /&amp;amp;/);
+}
+
+{
+  // URL sanitization: block unsafe schemes on both links and images
+  const unsafe = [
+    '[bad1](javascript:alert(1))',
+    '[bad2](JaVaScRiPt:alert(1))',
+    '[bad3](vbscript:msgbox(1))',
+    '[bad4](data:text/html,<script>alert(1)</script>)',
+    '[bad5](file:///etc/passwd)',
+    '![img1](javascript:alert(1))',
+    '![img2](vbscript:msgbox(1))',
+    '![img3](data:image/svg+xml,<svg/onload=alert(1)>)',
+  ].join(' ');
+  const { html } = md.render(unsafe, { link: (h) => 'https://example.com/' + h });
+  assert.doesNotMatch(html, /<a\b/);
+  assert.doesNotMatch(html, /<img\b/);
+  assert.doesNotMatch(html, /javascript:|vbscript:|data:|file:/i);
+  assert.match(html, /bad1/);
+  assert.match(html, /img1/);
+
+  // Control characters embedded in scheme
+  assert.equal(md.safeUrl('java\tscript:alert(1)'), '');
+  assert.equal(md.safeUrl('\u0001javascript:alert(1)'), '');
+  assert.equal(md.safeUrl('  DATA:text/html,hi'), '');
+
+  // Safe schemes and paths allowed
+  assert.equal(md.safeUrl('https://maplibre.org/a?x=1&y=2'), 'https://maplibre.org/a?x=1&y=2');
+  assert.equal(md.safeUrl('http://127.0.0.1:8770/'), 'http://127.0.0.1:8770/');
+  assert.equal(md.safeUrl('mailto:hi@example.com'), 'mailto:hi@example.com');
+  assert.equal(md.safeUrl('#section-1'), '#section-1');
+  assert.equal(md.safeUrl('camera.md#push'), 'camera.md#push');
+  assert.equal(md.safeUrl('../examples/view.html?id=hexi'), '../examples/view.html?id=hexi');
+  assert.equal(md.safeUrl('./dir/a:b.png'), './dir/a:b.png');
+
+  // Allowed schemes render properly
+  const ok = md.render('[mail](mailto:a@b.com) [anchor](#top) [rel](docs/?p=look&x=1)');
+  assert.match(ok.html, /<a href="mailto:a@b\.com">mail<\/a>/);
+  assert.doesNotMatch(ok.html, /mailto:a@b\.com" target="_blank"/);
+  assert.match(ok.html, /<a href="#top">anchor<\/a>/);
+  assert.match(ok.html, /<a href="docs\/\?p=look&amp;x=1">rel<\/a>/);
+}
+
+{
+  // Route ![alt](href) through opts.link AND block if opts.link returns an unsafe scheme
+  const { html } = md.render('![地形](img/qilian.png?v=1&s=2)', {
+    link: (h) => '/assets/' + h,
+  });
+  assert.match(html, /<img src="\/assets\/img\/qilian\.png\?v=1&amp;s=2" alt="地形" loading="lazy">/);
+
+  const blockedAfterMap = md.render('[ok](safe.md) ![alt](pic.png)', {
+    link: () => 'javascript:evil()',
+  });
+  assert.doesNotMatch(blockedAfterMap.html, /<a\b|<img\b|javascript:/i);
+}
+
+{
+  // frontMatter tolerates CRLF (\r\n) line endings and empty blocks
+  const crlf = md.frontMatter('---\r\nname: mapstage\r\ndescription: "x y"\r\n---\r\n# 标题\r\n正文');
+  assert.equal(crlf.meta.name, 'mapstage');
+  assert.equal(crlf.meta.description, 'x y');
+  assert.equal(crlf.body, '# 标题\r\n正文');
+
+  const eof = md.frontMatter('---\r\nname: only-meta\r\n---');
+  assert.equal(eof.meta.name, 'only-meta');
+  assert.equal(eof.body, '');
+
+  const empty = md.frontMatter('---\r\n---\r\n# Body');
+  assert.deepEqual(empty.meta, {});
+  assert.equal(empty.body, '# Body');
+
+  const none = md.frontMatter('# No Front Matter\r\n---\r\nText');
+  assert.deepEqual(none.meta, {});
+  assert.equal(none.body, '# No Front Matter\r\n---\r\nText');
 }
 
 console.log('md.test ok');

@@ -268,10 +268,48 @@ function mustReplace(hay, needle, replacement, label) {
   return next;
 }
 
+function patchBindTextureOrder(s) {
+  const buggyBind = `    if (!context.__antiqueClipDummy) {
+        const dummy = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, dummy);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+        context.__antiqueClipDummy = dummy;
+    }
+    context.activeTexture.set(gl.TEXTURE4);`;
+  const fixedBind = `    context.activeTexture.set(gl.TEXTURE4);
+    if (!context.__antiqueClipDummy) {
+        const dummy = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, dummy);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+        context.__antiqueClipDummy = dummy;
+    }`;
+  if (s.includes(buggyBind)) {
+    s = s.split(buggyBind).join(fixedBind);
+  }
+  const fnStart = s.indexOf('function bindAntiqueTerrainClip(');
+  if (fnStart >= 0) {
+    const fnSlice = s.slice(fnStart, fnStart + 1200);
+    const activeIdx = fnSlice.indexOf('context.activeTexture.set(gl.TEXTURE4)');
+    const dummyIdx = fnSlice.indexOf('if (!context.__antiqueClipDummy)');
+    if (activeIdx < 0 || dummyIdx < 0 || activeIdx > dummyIdx) {
+      throw new Error('bindAntiqueTerrainClip must switch to TEXTURE4 before creating __antiqueClipDummy');
+    }
+  }
+  return s;
+}
+
 function patch(srcText) {
   let s = srcText;
   if (s.includes('__ANTIQUE_TERRAIN_CLIP_PATCH')) {
-    return patchSideTint(patchSkirtSolid(patchVertexClipInterp(s)));
+    return patchBindTextureOrder(patchSideTint(patchSkirtSolid(patchVertexClipInterp(s))));
   }
 
   s = mustReplace(
@@ -442,6 +480,7 @@ function patch(srcText) {
 
   const bindFn = `function bindAntiqueTerrainClip(context, gl, uniformValues) {
     const clip = typeof globalThis !== 'undefined' ? globalThis.__antiqueTerrainClip : null;
+    context.activeTexture.set(gl.TEXTURE4);
     if (!context.__antiqueClipDummy) {
         const dummy = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, dummy);
@@ -452,7 +491,6 @@ function patch(srcText) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
         context.__antiqueClipDummy = dummy;
     }
-    context.activeTexture.set(gl.TEXTURE4);
     const tex = clip && clip.enabled && clip.texture ? clip.texture : context.__antiqueClipDummy;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     uniformValues.u_clip = 4;
@@ -525,6 +563,7 @@ function patch(srcText) {
 
   s = patchSkirtSolid(s);
   s = patchSideTint(s);
+  s = patchBindTextureOrder(s);
   s =
     '/* maplibre-gl@5.6.0-dev + antique terrain clip patch */\n' +
     'globalThis.__ANTIQUE_TERRAIN_CLIP_PATCH = true;\n' +

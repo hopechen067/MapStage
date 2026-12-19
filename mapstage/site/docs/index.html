@@ -77,7 +77,8 @@
       function link(href) {
         if (/^(https?:|mailto:|#)/.test(href)) return href;
         var parts = href.split('#');
-        var path = decodeURIComponent(parts[0]);
+        var path = parts[0];
+        try { path = decodeURIComponent(path); } catch (_) {}
         var hash = parts[1] ? '#' + parts[1] : '';
         var file = path.replace(/^\.\//, '');
         if (BY_FILE[file]) return '?p=' + BY_FILE[file] + hash;
@@ -179,7 +180,9 @@
             injectExamples(doc, page.id);
             renderToc(out.toc);
             if (location.hash) {
-              var target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+              var hashId = location.hash.slice(1);
+              try { hashId = decodeURIComponent(hashId); } catch (_) {}
+              var target = document.getElementById(hashId);
               if (target) target.scrollIntoView();
             } else {
               window.scrollTo(0, 0);

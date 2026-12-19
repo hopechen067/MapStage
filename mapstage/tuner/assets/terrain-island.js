@@ -603,14 +603,31 @@
   }
 
   function uploadTexture(gl, image) {
+    var hasGet = typeof gl.getParameter === 'function';
+    var prevTex = hasGet ? gl.getParameter(gl.TEXTURE_BINDING_2D) : null;
+    var prevFlipY = hasGet ? gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL) : null;
     var tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    } catch (err) {
+      try {
+        if (tex && typeof gl.deleteTexture === 'function') gl.deleteTexture(tex);
+      } catch (e2) {
+        /* ignore */
+      }
+      throw err;
+    } finally {
+      if (hasGet) {
+        if (prevFlipY != null) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, prevFlipY);
+        gl.bindTexture(gl.TEXTURE_2D, prevTex);
+      }
+    }
     return tex;
   }
 
@@ -2264,6 +2281,47 @@
     }
   }
 
+  function resetClipBuffers(map, clip) {
+    clip.enabled = false;
+    destroyTexture(clip._map || map, clip.texture);
+    clip.texture = null;
+    clip.merc = null;
+    clip._key = '';
+    clip._fullKey = '';
+    clip._size = null;
+    clip._image = null;
+    clip._sat = null;
+    clip._satFor = null;
+    clip._map = null;
+    syncIslandMesh(map, false);
+  }
+
+  function unbindClipRemoveHook(map) {
+    if (!map || !map.__antiqueTerrainClipRemoveHook) return;
+    if (typeof map.off === 'function') {
+      try {
+        map.off('remove', map.__antiqueTerrainClipRemoveHook);
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    map.__antiqueTerrainClipRemoveHook = null;
+  }
+
+  function bindClipRemoveHook(map) {
+    if (!map || typeof map.once !== 'function' || map.__antiqueTerrainClipRemoveHook) return;
+    var onRemove = function () {
+      map.__antiqueTerrainClipRemoveHook = null;
+      var c = root.__antiqueTerrainClip;
+      if (!c || (c._map && c._map !== map)) return;
+      resetClipBuffers(map, c);
+      nfIn = null;
+      nfOut = null;
+    };
+    map.__antiqueTerrainClipRemoveHook = onRemove;
+    map.once('remove', onRemove);
+  }
+
   function setClip(map, feature, opts) {
     opts = opts || {};
     var clip = ensureClipState();
@@ -2274,15 +2332,8 @@
     }
     var feat = narrativeCached(feature);
     if (!feat) {
-      clip.enabled = false;
-      destroyTexture(map, clip.texture);
-      clip.texture = null;
-      clip.merc = null;
-      clip._key = '';
-      clip._fullKey = '';
-      clip._size = null;
-      clip._image = null;
-      syncIslandMesh(map, false);
+      unbindClipRemoveHook(map);
+      resetClipBuffers(map, clip);
       if (map.triggerRepaint) map.triggerRepaint();
       return { ok: true, enabled: false };
     }
@@ -2305,7 +2356,9 @@
       ',' +
       merc.y1.toFixed(6);
     var drop = dropMetersForMap(map, feat);
-    if (!opts.force && clip.enabled && clip.texture && clip._key === key) {
+    if (!opts.force && clip.enabled && clip.texture && clip._key === key && (!clip._map || clip._map === map)) {
+      clip._map = map;
+      bindClipRemoveHook(map);
       syncIslandMesh(map, true);
       if (clip.drop !== drop) {
         clip.drop = drop;
@@ -2314,9 +2367,11 @@
       return { ok: true, enabled: true, skipped: true, size: clip._size || [0, 0], drop: drop };
     }
     var image = rasterizeClip(feat, merc);
+    var prevMap = clip._map || map;
     var prev = clip.texture;
     clip.texture = uploadTexture(gl, image);
-    destroyTexture(map, prev);
+    destroyTexture(prevMap, prev);
+    if (prevMap && prevMap !== map) unbindClipRemoveHook(prevMap);
     clip.origin = [merc.x0, merc.y0];
     clip.size = [merc.x1 - merc.x0, merc.y1 - merc.y0];
     clip.merc = merc;
@@ -2325,8 +2380,12 @@
     clip._fullKey = fullBox ? mercKey(fullBox) : '';
     clip._size = [image.width, image.height];
     clip._image = image;
+    clip._sat = null;
+    clip._satFor = null;
+    clip._map = map;
     clip.drop = drop;
     clip.enabled = true;
+    bindClipRemoveHook(map);
     syncIslandMesh(map, true);
     if (map.triggerRepaint) map.triggerRepaint();
     return { ok: true, enabled: true, size: [image.width, image.height], drop: drop };
@@ -2402,6 +2461,7 @@
     tileHitsClip: tileHitsClip,
     filterTiles: filterTiles,
     rasterizeClip: rasterizeClip,
+    uploadTexture: uploadTexture,
     paintClipWater: paintClipWater,
     inChinaSeas: inChinaSeas,
     isRimWaterLngLat: isRimWaterLngLat,

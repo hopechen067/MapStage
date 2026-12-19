@@ -12,7 +12,13 @@
 (function (root, factory) {
   var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
-  if (root) root.MapStage = api;
+  if (root) {
+    if (root.MapStage && typeof root.MapStage === 'object') {
+      Object.assign(root.MapStage, api);
+    } else {
+      root.MapStage = api;
+    }
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
@@ -37,6 +43,7 @@
   var TIERS = ['capital', 'large', 'medium', 'small', 'pass', 'station', 'ordos'];
   var CARD_KINDS = ['place', 'name', 'stamp', 'pair', 'table', 'photo', 'telegram', 'doc'];
   var CONFIDENCE = ['A', 'B', 'C'];
+  var BASEMAP_IDS = ['natural', 'atlas', 'paper', 'ink', 'qinglv', 'nightlights', 'dusk'];
 
   // ── 几何（自 site/assets/stage-kit.js 迁入）──────────────
   function rad(d) { return (d * Math.PI) / 180; }
@@ -189,15 +196,32 @@
    * opts: { width, height, padding, pitch, bearing, maxZoom = 9 } → { center, zoom, pitch, bearing }
    */
   function fitCamera(points, opts) {
+    opts = opts || {};
     var w = opts.width;
     var h = opts.height;
     var pad = opts.padding || { left: 0, top: 0, right: 0, bottom: 0 };
     var maxZoom = opts.maxZoom != null ? opts.maxZoom : 9;
-    var L = pad.left, T = pad.top, R = w - pad.right, B = h - pad.bottom;
     var cam = { pitch: opts.pitch || 0, bearing: opts.bearing || 0 };
+    if (!Array.isArray(points) || !points.length) {
+      cam.center = [104, 35.5];
+      cam.zoom = Math.min(maxZoom, 4);
+      return cam;
+    }
     var b = bbox(points);
     cam.center = [unmercLng((mercX(b[0]) + mercX(b[2])) / 2), unmercLat((mercY(b[1]) + mercY(b[3])) / 2)];
+    if (!isFinite(cam.center[0]) || !isFinite(cam.center[1])) {
+      cam.center = [104, 35.5];
+      cam.zoom = Math.min(maxZoom, 4);
+      return cam;
+    }
     cam.zoom = Math.min(maxZoom, 3);
+    if (!isNum(w) || !isNum(h) || w <= 0 || h <= 0) {
+      return cam;
+    }
+    var L = pad.left || 0, T = pad.top || 0, R = w - (pad.right || 0), B = h - (pad.bottom || 0);
+    if (R <= L || B <= T) {
+      return cam;
+    }
 
     function extent() {
       var e = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
@@ -249,12 +273,24 @@
     return { left: p.left || 0, top: p.top || 0, right: p.right || 0, bottom: p.bottom || 0 };
   }
 
+  /** 沿最短角路径插值朝向，结果规约到 [-180, 180] */
+  function lerpBearing(a, b, t) {
+    var d = (b - a) % 360;
+    if (d > 180) d -= 360;
+    else if (d < -180) d += 360;
+    var r = (a + d * t) % 360;
+    if (r > 180) r -= 360;
+    else if (r < -180) r += 360;
+    return r === 0 ? 0 : r;
+  }
+
   /**
    * 镜头插值：shots = [{t, center, zoom, pitch, bearing, move?, push?, tilt?}]（t 为到位时刻，升序）。
    * 一句一动：关键帧之间 smoothstep，到位后停稳；push/tilt 让停稳段缓推。
+   * 可选 duration（秒，缺省读 shots.duration）用于最后一镜（含单镜头）的缓推区间 [last.t, duration]。
    */
-  function cameraAt(shots, time) {
-    if (!shots.length) return null;
+  function cameraAt(shots, time, duration) {
+    if (!shots || !shots.length) return null;
     if (time <= shots[0].t) return pick(shots[0], 0);
     for (var i = 1; i < shots.length; i++) {
       var a = shots[i - 1];
@@ -268,11 +304,16 @@
           center: [lerp(pa.center[0], b.center[0], k), lerp(pa.center[1], b.center[1], k)],
           zoom: lerp(pa.zoom, b.zoom, k),
           pitch: lerp(pa.pitch, b.pitch || 0, k),
-          bearing: lerp(pa.bearing, b.bearing || 0, k),
+          bearing: lerpBearing(pa.bearing, b.bearing || 0, k),
         };
       }
     }
-    return pick(shots[shots.length - 1], 1);
+    var last = shots[shots.length - 1];
+    var dur = duration != null ? duration : shots.duration;
+    if (isNum(dur) && dur > last.t) {
+      return pick(last, clamp01((time - last.t) / Math.max(0.001, dur - last.t)));
+    }
+    return pick(last, 1);
 
     function pick(s, holdT) {
       var h = smoothstep(holdT);
@@ -522,11 +563,13 @@
     if (look != null && (typeof look !== 'object' || Array.isArray(look))) errs.push('look 必须是对象');
     else if (look && look.basemap != null) {
       var TV = tunerVector();
+      var allowed = TV
+        ? TV.BASEMAP_STYLES.filter(function (b) { return !b.satellite; }).map(function (b) { return b.id; })
+        : BASEMAP_IDS;
       if (look.basemap === 'satellite') errs.push('look.basemap：叙事运行时没有卫星底图，去掉 basemap 即为默认皮肤外观');
       else if (typeof look.basemap !== 'string') errs.push('look.basemap 必须是字符串');
-      else if (TV && !TV.BASEMAP_STYLES.some(function (b) { return b.id === look.basemap; })) {
-        errs.push('look.basemap 不认识（' + look.basemap + '），可选：' +
-          TV.BASEMAP_STYLES.filter(function (b) { return !b.satellite; }).map(function (b) { return b.id; }).join(' / '));
+      else if (allowed.indexOf(look.basemap) < 0) {
+        errs.push('look.basemap 不认识（' + look.basemap + '），可选：' + allowed.join(' / '));
       }
     }
 
@@ -739,13 +782,16 @@
     preset = preset || {};
     var look = (story && story.look) || {};
     var ui = preset.ui || {};
+    var presetSkin = ui.skinId || ui.skin || null;
     var pv = preset.vector || null;
+    var hsIn = (preset.mapstage && preset.mapstage.hillshade) || (preset.maplibre && preset.maplibre.hillshade) || null;
     var id = look.basemap || ui.basemapId || null;
     if (id === 'satellite') id = null;
-    var fromPreset = !!pv && (!look.basemap || look.basemap === ui.basemapId);
+    var sameBasemap = !look.basemap || look.basemap === ui.basemapId;
+    var fromPreset = sameBasemap && !!(pv || hsIn || typeof ui.showWater === 'boolean' || presetSkin);
     var custom = !id && !!pv && !!(pv.relief || pv.lights || pv.nightRaster);
     if (!id && !custom) {
-      return { basemap: null, skinId: ui.skinId || look.skin || 'parchment' };
+      return { basemap: null, skinId: presetSkin || look.skin || 'parchment' };
     }
     TV = TV || tunerVector();
     if (!TV) throw new Error('look.basemap 需要 tuner-vector.js（AntiqueTunerVector）');
@@ -757,14 +803,14 @@
       if (!style) throw new Error('look.basemap 不认识：' + id);
     }
     if (fromPreset || custom) {
-      VECTOR_KEYS.forEach(function (k) { if (pv[k] !== undefined) p.vector[k] = pv[k]; });
-      var hs = (preset.maplibre && preset.maplibre.hillshade) || {};
+      if (pv) VECTOR_KEYS.forEach(function (k) { if (pv[k] !== undefined) p.vector[k] = pv[k]; });
+      var hs = hsIn || {};
       HILLSHADE_KEYS.forEach(function (k) { if (hs[k] != null) p.maplibre.hillshade[k] = hs[k]; });
       if (typeof ui.showWater === 'boolean') p.ui.showWater = ui.showWater;
     }
     var skinId = look.basemap
-      ? look.skin || (fromPreset && ui.skinId) || style.skinId
-      : ui.skinId || look.skin || (style && style.skinId) || 'parchment';
+      ? look.skin || (fromPreset && presetSkin) || style.skinId
+      : presetSkin || look.skin || (style && style.skinId) || 'parchment';
     var v = p.vector;
     var hsOut = {};
     HILLSHADE_KEYS.forEach(function (k) { if (p.maplibre.hillshade[k] != null) hsOut[k] = p.maplibre.hillshade[k]; });
@@ -815,12 +861,23 @@
     return VP.SKINS.filter(function (s) { return s.id === id; })[0] || VP.SKINS[0];
   }
 
-  /** WCAG 相对亮度 */
-  function luminance(hex) {
-    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(hex));
-    if (!m) return 0;
-    var c = [m[1], m[2], m[3]].map(function (h) {
-      var x = parseInt(h, 16) / 255;
+  /** WCAG 相对亮度（支持 #rgb、#rrggbb、rgb() / rgba()） */
+  function luminance(color) {
+    var s = String(color || '').trim();
+    var rgb = null;
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})(?:[0-9a-f]{2})?$/i.exec(s);
+    if (m) {
+      rgb = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+    } else if ((m = /^#?([0-9a-f])([0-9a-f])([0-9a-f])[0-9a-f]?$/i.exec(s))) {
+      rgb = [parseInt(m[1] + m[1], 16), parseInt(m[2] + m[2], 16), parseInt(m[3] + m[3], 16)];
+    } else if ((m = /^rgba?\(\s*([0-9.]+%?)\s*[,\s]\s*([0-9.]+%?)\s*[,\s]\s*([0-9.]+%?)(?:\s*[,/]\s*[0-9.]+%?)?\s*\)$/i.exec(s))) {
+      rgb = [m[1], m[2], m[3]].map(function (v) {
+        return v.charAt(v.length - 1) === '%' ? parseFloat(v) * 2.55 : parseFloat(v);
+      });
+    }
+    if (!rgb || !rgb.every(isFinite)) return 0;
+    var c = rgb.map(function (v) {
+      var x = Math.max(0, Math.min(255, v)) / 255;
       return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
     });
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -918,14 +975,29 @@
     });
   }
 
+  var inflightScripts = {};
   function loadScript(src) {
-    return new Promise(function (resolve, reject) {
-      var s = document.createElement('script');
+    if (inflightScripts[src]) return inflightScripts[src];
+    var doc = (root && root.document) || document;
+    var settled = false;
+    var p = new Promise(function (resolve, reject) {
+      var s = doc.createElement('script');
       s.src = src;
-      s.onload = function () { resolve(); };
-      s.onerror = function () { reject(new Error('加载失败：' + src)); };
-      document.head.appendChild(s);
+      s.onload = function () {
+        settled = true;
+        delete inflightScripts[src];
+        resolve();
+      };
+      s.onerror = function () {
+        settled = true;
+        delete inflightScripts[src];
+        if (s.parentNode) s.parentNode.removeChild(s);
+        reject(new Error('加载失败：' + src));
+      };
+      doc.head.appendChild(s);
     });
+    if (!settled) inflightScripts[src] = p;
+    return p;
   }
 
   /** 合规底图：删境界线图层、不加雾；preset 里的 vignetteStrength 在录制路径一律不使用 */
@@ -971,7 +1043,7 @@
 
   function resolveShots(story, map, sitesById, routesById, size) {
     var pad = safePadding(size.w, size.h, story.safeArea);
-    return (story.shots || []).map(function (s) {
+    var resolved = (story.shots || []).map(function (s) {
       var out = { t: s.t, move: s.move, push: s.push, tilt: s.tilt };
       var pitch = s.pitch != null ? s.pitch : 40;
       var bearing = s.bearing || 0;
@@ -997,6 +1069,10 @@
       out.bearing = bearing;
       return out;
     });
+    if (isNum(story.duration)) {
+      Object.defineProperty(resolved, 'duration', { value: story.duration, configurable: true });
+    }
+    return resolved;
   }
 
   function lineFeature(coords) {
@@ -1201,6 +1277,7 @@
       var story = opts.story;
       validateStory(story);
       if (typeof el === 'string') el = document.getElementById(el);
+      if (!el) throw new Error('MapStage.mount 找不到容器元素');
       var VP = root.AntiqueVectorPaint;
       var Fx = root.AntiqueMapFx;
       if (!root.maplibregl || !VP || !Fx) throw new Error('MapStage.mount 需要先加载 maplibre-gl 5.6.0、vector-paint.js 与 map-fx.js');
@@ -1215,9 +1292,10 @@
       var look = preset.mapstage || preset.maplibre;
       var terrainEx = look && look.terrainExaggeration;
       var cam0 = preset.camera || {};
+      var styleObj = buildStyle({ skin: skinId, look: lookCfg, night: night, terrain: (story.look && story.look.terrain != null ? story.look.terrain : terrainEx), assetBase: opts.assetBase });
 
       el.classList.add('ms-root');
-      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      if (typeof getComputedStyle === 'function' && getComputedStyle(el).position === 'static') el.style.position = 'relative';
       var mapEl = document.createElement('div');
       mapEl.className = 'ms-map';
       el.appendChild(mapEl);
@@ -1227,28 +1305,72 @@
       var size = { w: el.clientWidth, h: el.clientHeight };
       el.style.setProperty('--ms-u', size.w / 1920 + 'px');
 
+      var cleaned = false;
+      var destroyed = false;
+      var seekGen = 0;
+      var map = null;
+      function removeEl(node) {
+        if (!node) return;
+        if (typeof node.remove === 'function') node.remove();
+        else if (node.parentNode) node.parentNode.removeChild(node);
+      }
+      function cleanup() {
+        if (cleaned) return;
+        cleaned = true;
+        destroyed = true;
+        seekGen++;
+        try { if (map) map.remove(); } catch (e) { /* ignore */ }
+        el.classList.remove('ms-root');
+        removeEl(mapEl);
+        removeEl(cardLayer);
+      }
+
       var sites = story.sites || [];
       var sitesById = indexById(sites);
       var routesById = indexById(story.routes);
 
-      var map = new root.maplibregl.Map({
-        container: mapEl,
-        canvasContextAttributes: opts.preserve ? { preserveDrawingBuffer: true } : undefined,
-        style: buildStyle({ skin: skinId, look: lookCfg, night: night, terrain: (story.look && story.look.terrain != null ? story.look.terrain : terrainEx), assetBase: opts.assetBase }),
-        center: cam0.center || [104, 35.5],
-        zoom: cam0.zoom != null ? cam0.zoom : 4,
-        pitch: cam0.pitch || 0,
-        bearing: cam0.bearing || 0,
-        maxPitch: 80,
-        interactive: opts.interactive === true,
-        // 夜光图（image 源）不带署名字段，GeoNames CC BY 署名挂在这里
-        attributionControl: night && nightCredit ? { compact: true, customAttribution: nightCredit } : { compact: true },
-        fadeDuration: 0,
-      });
+      try {
+        map = new root.maplibregl.Map({
+          container: mapEl,
+          canvasContextAttributes: opts.preserve ? { preserveDrawingBuffer: true } : undefined,
+          style: styleObj,
+          center: cam0.center || [104, 35.5],
+          zoom: cam0.zoom != null ? cam0.zoom : 4,
+          pitch: cam0.pitch || 0,
+          bearing: cam0.bearing || 0,
+          maxPitch: 80,
+          interactive: opts.interactive === true,
+          // 夜光图（image 源）不带署名字段，GeoNames CC BY 署名挂在这里
+          attributionControl: night && nightCredit ? { compact: true, customAttribution: nightCredit } : { compact: true },
+          fadeDuration: 0,
+        });
+      } catch (e) {
+        cleanup();
+        throw e;
+      }
 
       return new Promise(function (resolve, reject) {
-        map.once('error', function () { /* 瓦片错误不阻塞 load；idle 超时会告警 */ });
-        map.once('load', function () {
+        var settled = false;
+        function fail(err) {
+          if (settled) return;
+          settled = true;
+          if (typeof map.off === 'function') {
+            map.off('error', onError);
+            map.off('load', onLoad);
+          }
+          cleanup();
+          reject(err);
+        }
+        function onError(ev) {
+          // 瓦片 / 数据源错误不阻塞 load（idle 超时会告警）；致命样式加载错误直接失败并清理
+          if (ev && (ev.sourceId || ev.tile)) return;
+          if (map.style && map.style._loaded) return;
+          var err = (ev && ev.error) || (ev instanceof Error ? ev : new Error('地图样式加载失败'));
+          fail(err);
+        }
+        function onLoad() {
+          if (settled) return;
+          if (typeof map.off === 'function') map.off('error', onError);
           try {
             applyGrade(mapEl, skin, presetCss);
             var shots = resolveShots(story, map, sitesById, routesById, size);
@@ -1263,7 +1385,7 @@
 
             function render(t) {
               t = Math.max(0, Math.min(story.duration, t));
-              if (shots.length) map.jumpTo(Fx.cameraToOpts(cameraAt(shots, t)));
+              if (shots.length) map.jumpTo(Fx.cameraToOpts(cameraAt(shots, t, story.duration)));
               if (tenDash) setTenDashVisible(map, inFull(story, t));
               routes.forEach(function (r) { r.render(t); });
               var st = labelStates(story, t);
@@ -1277,8 +1399,10 @@
             }
 
             var cardsReady = Promise.all(cards.map(function (c) { return c.ready; }).filter(Boolean));
+            var seekChain = Promise.resolve();
 
-            function seek(t) {
+            function runSeek(t, gen) {
+              if (destroyed) return Promise.reject(new Error('stage 已销毁'));
               // line-dasharray 等 cross-fade 属性看 zoomHistory：从上方还是下方越过整数级，虚线比例不同（帧结果依赖历史）。
               // 每次 seek 重置，让它只由本帧 zoom 决定
               if (map.style && map.style.zoomHistory) map.style.zoomHistory.first = true;
@@ -1289,6 +1413,7 @@
               var tt = render(t);
               return Fx.waitIdle(map, { force: true, timeoutMs: opts.timeoutMs || 12000 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // MapLibre 在有地形时按深度图给 Marker 定遮挡透明度，且 100 ms 内只更新一次：
                   // 上一帧的节流还没过，这一帧的透明度就会沿用上一帧的值（帧结果依赖历史）。idle 后强制刷一遍。
                   // 位置同理：地形瓦片最后落地后再按最终高程重投影一次，免得带着亚像素偏差
@@ -1300,10 +1425,12 @@
                   return cardsReady;
                 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // 夜光图已在建图前预载；这里兜底确认数据源已就位，否则首帧会拍到「还没有夜光」的一帧
                   if (night) return waitSource(map, tunerVector().NIGHT_SOURCE_ID, opts.timeoutMs || 12000);
                 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // 夜景光晕（heatmap）贴在地形上时，第一次到某个机位会晚一帧才画对（idle 时还是旧的）；
                   // 再画一帧等 idle，结果与重访时逐像素一致（verify-story-night.mjs）
                   if (!lookCfg.lights) return;
@@ -1311,11 +1438,21 @@
                   return Fx.waitIdle(map, { force: true, timeoutMs: opts.timeoutMs || 12000 });
                 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // 字卡 / 地名首次出现时才会触发 webfont 子集下载；等它落地再交帧，否则会拍到回退字体
                   var d = root.document;
                   if (d && d.fonts && d.fonts.ready) { void cardLayer.offsetHeight; return d.fonts.ready; }
                 })
                 .then(function () { return tt; });
+            }
+
+            function seek(t) {
+              var next = seekChain.then(function () {
+                var gen = ++seekGen;
+                return runSeek(t, gen);
+              });
+              seekChain = next.then(function () {}, function () {});
+              return next;
             }
 
             function sampleTimes(step) {
@@ -1327,7 +1464,7 @@
 
             function precache(popts) {
               popts = popts || {};
-              var cams = sampleTimes(popts.step || 0.5).map(function (t) { return cameraAt(shots, t); });
+              var cams = sampleTimes(popts.step || 0.5).map(function (t) { return cameraAt(shots, t, story.duration); });
               return Fx.precacheViewports(map, cams, { restore: false, timeoutMs: popts.timeoutMs }).then(function () {
                 return seek(0);
               }).then(function () { return { count: cams.length }; });
@@ -1344,6 +1481,7 @@
               return { t: t, full: full, counts: counts, ok: issues.every(function (i) { return i.ok; }), issues: issues };
             }
 
+            var exposed = opts.expose !== false;
             var stage = {
               duration: story.duration,
               fps: story.fps || 30,
@@ -1357,7 +1495,13 @@
               render: render,
               precache: precache,
               check: check,
-              destroy: function () { map.remove(); el.classList.remove('ms-root'); mapEl.remove(); cardLayer.remove(); },
+              destroy: function () {
+                if (exposed && root.__mapstageSeek === seek) {
+                  delete root.__mapstageSeek;
+                  delete root.__mapstageDuration;
+                }
+                cleanup();
+              },
             };
 
             // compliance.full：每秒自检一次，不过就拒绝渲染
@@ -1370,7 +1514,6 @@
                 }
               });
               if (bad.length) {
-                map.remove();
                 var e = new Error('合规自检未通过：\n' + bad.map(function (m, i) { return '  ' + (i + 1) + '. ' + m; }).join('\n'));
                 e.name = 'StoryComplianceError';
                 e.errors = bad;
@@ -1379,15 +1522,19 @@
             }
 
             render(0);
-            if (opts.expose !== false) {
+            if (exposed) {
               root.__mapstageSeek = seek;
               root.__mapstageDuration = story.duration;
             }
+            settled = true;
             resolve(stage);
           } catch (err) {
-            reject(err);
+            fail(err);
           }
-        });
+        }
+        if (typeof map.on === 'function') map.on('error', onError);
+        else map.once('error', onError);
+        map.once('load', onLoad);
       });
     });
   }
@@ -1410,6 +1557,7 @@
     SAFE_AREA: SAFE_AREA,
     TEN_DASH_INK: TEN_DASH_INK,
     TEN_DASH_LIGHT: TEN_DASH_LIGHT,
+    luminance: luminance,
     contrastRatio: contrastRatio,
     haversineKm: haversineKm,
     bearingDeg: bearingDeg,

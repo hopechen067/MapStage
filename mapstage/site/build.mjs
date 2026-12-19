@@ -22,6 +22,7 @@ const outDir = args.find((a) => !a.startsWith('--')) || join(repo, 'out', '_site
 const SKIP = [
   /(^|\/)\.DS_Store$/,
   /\.test\.mjs$/,
+  /\.test\.cjs$/,
   /(^|\/)_serve\./,
   /(^|\/)_preview/,
   /\.local\.js$/,
@@ -63,14 +64,6 @@ for (const m of MOUNTS) {
     copyFileSync(join(m.src, rel), to);
     count++;
   }
-}
-
-// 首页演示短片
-const demo = join(repo, 'showcases', 'hexi-ep07', 'hexi-ep07-demo-480p.mp4');
-if (existsSync(demo)) {
-  mkdirSync(join(outDir, 'studio', 'media'), { recursive: true });
-  copyFileSync(demo, join(outDir, 'studio', 'media', 'hexi-ep07-demo-480p.mp4'));
-  count++;
 }
 
 writeFileSync(join(outDir, '.nojekyll'), '');

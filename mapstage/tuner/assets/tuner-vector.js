@@ -389,6 +389,8 @@
 
     var $ = function (id) { return doc.getElementById(id); };
     var rafId = 0;
+    var persistTimer = 0;
+    var destroyed = false;
     var pendingKeys = {};
     var pendingStops = false;
     var contourDem = null;
@@ -401,8 +403,8 @@
 
     function flush() {
       rafId = 0;
+      if (destroyed || !mapOk()) return;
       var m = map();
-      if (!mapOk()) return;
       var keys = Object.keys(pendingKeys);
       pendingKeys = {};
       if (keys.length) {
@@ -415,7 +417,26 @@
       }
     }
     function schedule() {
+      if (destroyed) return;
       if (!rafId) rafId = root.requestAnimationFrame(flush);
+    }
+    function schedulePersist() {
+      if (destroyed) return;
+      var setT = root.setTimeout || setTimeout;
+      var clrT = root.clearTimeout || clearTimeout;
+      if (persistTimer) clrT(persistTimer);
+      persistTimer = setT(function () {
+        persistTimer = 0;
+        if (!destroyed) ctx.persist();
+      }, 200);
+    }
+    function flushPersist() {
+      var clrT = root.clearTimeout || clearTimeout;
+      if (persistTimer) {
+        clrT(persistTimer);
+        persistTimer = 0;
+      }
+      if (!destroyed) ctx.persist();
     }
 
     // ---- 等高线（懒加载：maplibre-contour 的 DEM 源 + 矢量源） ----
@@ -454,7 +475,7 @@
     }
 
     // ---- 真实夜光（懒加载：第一次打开才拉图 / 重投影） ----
-    var nightState = 'idle'; // idle | loading | ready | failed
+    var nightState = 'idle'; // idle | loading | ready
 
     function addNightLayer(spec) {
       var m = map();
@@ -468,9 +489,9 @@
     }
 
     function ensureNightRaster() {
-      if (nightState !== 'idle' || !mapOk()) return;
+      if (nightState !== 'idle' || !mapOk() || destroyed) return;
       var cfg = ctx.tileConfig() && ctx.tileConfig().nightLights;
-      if (!cfg) { nightState = 'failed'; return; }
+      if (!cfg) return;
       if (cfg.tiles.length || cfg.bounds) {
         addNightLayer(nightSourceSpec(cfg));
         nightState = 'ready';
@@ -480,17 +501,21 @@
       var img = new root.Image();
       img.crossOrigin = 'anonymous';
       img.onload = function () {
+        if (destroyed || !mapOk()) {
+          nightState = 'idle';
+          return;
+        }
         try {
           addNightLayer(nightSourceSpec(cfg, equirectToMercator(img, doc)));
           nightState = 'ready';
         } catch (e) {
-          nightState = 'failed';
+          nightState = 'idle';
           root.console.warn('夜光图重投影失败', e);
         }
       };
       img.onerror = function () {
-        nightState = 'failed';
-        ctx.toast('夜光图加载失败：' + cfg.image);
+        nightState = 'idle';
+        if (!destroyed) ctx.toast('夜光图加载失败：' + cfg.image);
       };
       img.src = cfg.image;
     }
@@ -549,13 +574,21 @@
         b.title = s.blurb;
         b.addEventListener('click', function () {
           var style = applyBasemapParams(ctx.params(), s.id);
-          if (style.skinId) ctx.applySkin(style.skinId);
+          if (!style) return;
+          if (style.skinId) ctx.applySkin(style.skinId, { skipRefresh: true, skipMap: true });
           applyToMap();
           if (typeof ctx.afterBasemap === 'function') ctx.afterBasemap();
           syncUi();
           ctx.persist();
         });
         host.appendChild(b);
+      });
+    }
+
+    function renderBasemapActive() {
+      var active = ctx.params().ui.basemapId || '';
+      doc.querySelectorAll('#basemap-list .chip').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-basemap') === active);
       });
     }
 
@@ -573,7 +606,7 @@
         if (s.blurb) b.title = s.blurb;
         b.addEventListener('click', function () {
           vec().paint = null;
-          ctx.applySkin(s.id);
+          ctx.applySkin(s.id, { skipVectorSync: true });
           renderColors();
           renderSkins();
           ctx.persist();
@@ -606,13 +639,15 @@
         inp.setAttribute('data-key', f.key);
         inp.addEventListener('input', function () {
           var v = vec();
+          var hadPaint = !!v.paint;
           if (!v.paint) v.paint = clone(paintNow());
           v.paint[f.key] = inp.value;
           pendingKeys[f.key] = true;
           schedule();
-          renderSkinActive();
-          ctx.persist();
+          if (!hadPaint) renderSkinActive();
+          schedulePersist();
         });
+        inp.addEventListener('change', flushPersist);
         row.appendChild(name);
         row.appendChild(inp);
         host.appendChild(row);
@@ -645,12 +680,15 @@
           var v = vec();
           if (!v.elevStops) v.elevStops = effectiveStops(VP, v);
           v.elevStops[i].color = inp.value;
-          ctx.params().ui.basemapId = null;
-          renderBasemaps();
+          if (ctx.params().ui.basemapId) {
+            ctx.params().ui.basemapId = null;
+            renderBasemapActive();
+          }
           pendingStops = true;
           schedule();
-          ctx.persist();
+          schedulePersist();
         });
+        inp.addEventListener('change', flushPersist);
         row.appendChild(name);
         row.appendChild(inp);
         host.appendChild(row);
@@ -701,8 +739,9 @@
         if (mapOk() && map().getLayer(RELIEF_ID)) {
           map().setPaintProperty(RELIEF_ID, 'color-relief-opacity', v.reliefOpacity);
         }
-        ctx.persist();
+        schedulePersist();
       });
+      slider.addEventListener('change', flushPersist);
     }
 
     var resetBtn = $('btn-vector-reset');
@@ -719,7 +758,22 @@
       });
     }
 
-    return { syncUi: syncUi, applyToMap: applyToMap, effectivePaint: paintNow };
+    function destroy() {
+      destroyed = true;
+      if (rafId) {
+        if (typeof root.cancelAnimationFrame === 'function') root.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (persistTimer) {
+        var clrT = root.clearTimeout || clearTimeout;
+        clrT(persistTimer);
+        persistTimer = 0;
+      }
+      pendingKeys = {};
+      pendingStops = false;
+    }
+
+    return { syncUi: syncUi, applyToMap: applyToMap, effectivePaint: paintNow, destroy: destroy };
   }
 
   return {

@@ -1,7 +1,7 @@
 /**
  * 极简 Markdown → HTML（文档站用，渲染 references/*.md）。
- * 支持：标题（带 id）、段落、无序/有序列表（两级）、引用、围栏代码、GFM 表格、分隔线、
- * 行内 code / 粗体 / 斜体 / 链接 / 图片。HTML 一律转义。
+ * 支持：标题（带 id）、段落、无序/有序列表（两级）、任务列表（[ ]/[x]/[~]）、引用、围栏代码、GFM 表格、分隔线、
+ * 行内 code / 粗体 / 斜体 / 删除线 / 链接 / 图片。HTML 一律转义，不安全链接协议一律拦截。
  * Browser: window.MapStageMd   Node: module.exports
  */
 (function (root, factory) {
@@ -13,6 +13,21 @@
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function unesc(s) {
+    return String(s).replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+  }
+
+  /** 只放行 http: / https: / mailto: / 相对路径 / #锚点，拦截 javascript: / vbscript: / data: 等危险协议 */
+  function safeUrl(url) {
+    var s = String(url == null ? '' : url).trim();
+    if (!s) return '';
+    var probe = s.replace(/[\u0000-\u0020\u007f]+/g, '');
+    if (!probe) return '';
+    var head = probe.split(/[/?#]/)[0];
+    if (head.indexOf(':') !== -1 && !/^(https?:|mailto:)/i.test(head)) return '';
+    return s.replace(/[\u0000-\u001f\u007f]+/g, '');
   }
 
   function slug(text) {
@@ -31,15 +46,25 @@
       codes.push('<code>' + esc(c) + '</code>');
       return '\u0000' + (codes.length - 1) + '\u0000';
     });
+    function resolveUrl(escapedHref) {
+      var raw = unesc(escapedHref);
+      if (!safeUrl(raw)) return '';
+      var mapped = opts && opts.link ? opts.link(raw) : raw;
+      return safeUrl(mapped);
+    }
     s = esc(s);
     s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (_, alt, href) {
-      return '<img src="' + href + '" alt="' + alt + '" loading="lazy">';
+      var h = resolveUrl(href);
+      if (!h) return alt;
+      return '<img src="' + esc(h) + '" alt="' + alt + '" loading="lazy">';
     });
     s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, label, href) {
-      var h = opts && opts.link ? opts.link(href.replace(/&amp;/g, '&')) : href;
+      var h = resolveUrl(href);
+      if (!h) return label;
       var ext = /^https?:/i.test(h) ? ' target="_blank" rel="noopener"' : '';
       return '<a href="' + esc(h) + '"' + ext + '>' + label + '</a>';
     });
+    s = s.replace(/~~((?:[^~]|~(?!~))+)~~/g, '<del>$1</del>');
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<em>$2</em>');
     s = s.replace(/\u0000(\d+)\u0000/g, function (_, i) { return codes[Number(i)]; });
@@ -82,13 +107,16 @@
       var n = 2;
       while (used[id]) id = base + '-' + n++;
       used[id] = true;
-      if (level <= 3) toc.push({ level: level, id: id, text: text.replace(/[`*]/g, '') });
+      if (level <= 3) toc.push({ level: level, id: id, text: text.replace(/[`*]|~~/g, '') });
       out.push('<h' + level + ' id="' + id + '">' + inline(text, opts) + '</h' + level + '>');
     }
 
     function itemBody(text) {
-      var task = text.match(/^\[([ xX])\]\s+(.*)$/);
-      if (task) return '<span class="task' + (task[1] === ' ' ? '' : ' done') + '"></span>' + inline(task[2], opts);
+      var task = text.match(/^\[([ xX~])\]\s+(.*)$/);
+      if (task) {
+        var cls = task[1] === ' ' ? '' : task[1] === '~' ? ' wip' : ' done';
+        return '<span class="task' + cls + '"></span>' + inline(task[2], opts);
+      }
       return inline(text, opts);
     }
 
@@ -202,15 +230,16 @@
 
   /** 去掉 YAML front matter，返回 { meta, body } */
   function frontMatter(md) {
-    var m = String(md).match(/^---\n([\s\S]*?)\n---\n?/);
-    if (!m) return { meta: {}, body: String(md) };
+    var src = String(md);
+    var m = src.match(/^---\r?\n(?:([\s\S]*?)\r?\n)?---(?:\r?\n|$)/);
+    if (!m) return { meta: {}, body: src };
     var meta = {};
-    m[1].split('\n').forEach(function (l) {
+    (m[1] || '').split(/\r?\n/).forEach(function (l) {
       var kv = l.match(/^(\w[\w-]*):\s*(.*)$/);
       if (kv) meta[kv[1]] = kv[2].replace(/^['"]|['"]$/g, '');
     });
-    return { meta: meta, body: String(md).slice(m[0].length) };
+    return { meta: meta, body: src.slice(m[0].length) };
   }
 
-  return { render: render, inline: inline, slug: slug, esc: esc, frontMatter: frontMatter };
+  return { render: render, inline: inline, slug: slug, esc: esc, safeUrl: safeUrl, frontMatter: frontMatter };
 });

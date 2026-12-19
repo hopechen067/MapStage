@@ -57,10 +57,24 @@ assert.equal(cam.camera.center[0], 104, 'deepClone does not share nested arrays'
 
 // --- params ----------------------------------------------------------------
 assert.equal(params.DEFAULT_PARAMS.id, params.PRESET_ID);
+assert.equal(params.DEFAULT_PARAMS.version, 3, 'DEFAULT_PARAMS version matches v3 preset');
+assert.equal(params.DEFAULT_PARAMS.css.vignetteStrength, 0, 'DEFAULT_PARAMS vignetteStrength defaults to 0 (compliance)');
+
+// DEFAULT_PARAMS stays aligned with presets/antique-default.json
+const antiquePreset = JSON.parse(readFileSync(join(here, '..', 'presets', 'antique-default.json'), 'utf8'));
+assert.equal(params.DEFAULT_PARAMS.version, antiquePreset.version, 'version aligned with antique-default.json');
+assert.equal(params.DEFAULT_PARAMS.css.vignetteStrength, antiquePreset.css.vignetteStrength, 'vignetteStrength aligned');
+assert.deepEqual(params.DEFAULT_PARAMS.camera, antiquePreset.camera, 'camera aligned with antique-default.json');
+assert.deepEqual(params.DEFAULT_PARAMS.maplibre, antiquePreset.mapstage, 'maplibre/mapstage block aligned');
+assert.deepEqual(params.DEFAULT_PARAMS.css, antiquePreset.css, 'css block aligned');
+for (const k of Object.keys(antiquePreset.ui)) {
+  assert.equal(params.DEFAULT_PARAMS.ui[k], antiquePreset.ui[k], 'ui.' + k + ' aligned with antique-default.json');
+}
+
 const merged = params.mergeParams(
   params.DEFAULT_PARAMS,
   JSON.parse(
-    '{"css":{"sepia":0.5,"__proto__":{"polluted":1}},"ui":{"showQilian":true},' +
+    '{"css":{"sepia":0.5,"__proto__":{"polluted":1}},"ui":{"showQilian":true,"showHighlight":true,"showRiverLabels":true},' +
       '"maplibre":{"hillshade":{"exaggeration":4},"water":{"qilianRiver":"#123456"}}}'
   )
 );
@@ -68,8 +82,73 @@ assert.equal(merged.css.sepia, 0.5);
 assert.equal({}.polluted, undefined, 'mergeParams drops __proto__ keys');
 assert.equal(merged.maplibre.hillshade.exaggeration, 1, 'hillshade exaggeration capped at 1');
 assert.equal(merged.maplibre.water.qilianRiver, undefined, 'legacy qilianRiver key is dropped');
-assert.equal(merged.ui.showQilian, undefined, 'retired highlight keys are dropped');
+assert.equal(merged.ui.showQilian, undefined, 'retired showQilian key is dropped');
+assert.equal(merged.ui.showHighlight, undefined, 'retired showHighlight key is dropped');
+assert.equal(merged.ui.showRiverLabels, undefined, 'retired showRiverLabels key is dropped');
+assert.equal('showQilian' in merged.ui, false, 'retired showQilian property removed');
+assert.equal('showHighlight' in merged.ui, false, 'retired showHighlight property removed');
+assert.equal('showRiverLabels' in merged.ui, false, 'retired showRiverLabels property removed');
 assert.notEqual(params.DEFAULT_PARAMS.css.sepia, 0.5, 'mergeParams does not mutate the base');
+
+// legacy ui.skin -> ui.skinId migration (skinId wins when both present)
+{
+  const migrated = params.mergeParams(params.DEFAULT_PARAMS, { ui: { skin: 'ink' } });
+  assert.equal(migrated.ui.skinId, 'ink', 'legacy ui.skin migrates to ui.skinId');
+  assert.equal('skin' in migrated.ui, false, 'legacy ui.skin key is stripped after migration');
+
+  const prefersSkinId = params.mergeParams(params.DEFAULT_PARAMS, { ui: { skinId: 'aged', skin: 'ink' } });
+  assert.equal(prefersSkinId.ui.skinId, 'aged', 'explicit ui.skinId wins over legacy ui.skin');
+  assert.equal('skin' in prefersSkinId.ui, false, 'legacy ui.skin stripped when skinId present');
+
+  const overBase = params.mergeParams(
+    params.mergeParams(params.DEFAULT_PARAMS, { ui: { skinId: 'parchment' } }),
+    { ui: { skin: 'silk' } }
+  );
+  assert.equal(overBase.ui.skinId, 'silk', 'legacy ui.skin overrides base skinId when override omits skinId');
+}
+
+// NaN / non-finite guards on numeric fields
+{
+  const bad = params.mergeParams(params.DEFAULT_PARAMS, {
+    camera: { center: ['bad', 35.5], zoom: 'NaN', pitch: Infinity, bearing: '' },
+    mapstage: { terrainExaggeration: 'oops', hillshade: { exaggeration: 'nope' } },
+  });
+  assert.deepEqual(bad.camera.center, params.DEFAULT_PARAMS.camera.center, 'invalid camera.center keeps base');
+  assert.equal(bad.camera.zoom, params.DEFAULT_PARAMS.camera.zoom, 'NaN camera.zoom keeps base');
+  assert.equal(bad.camera.pitch, params.DEFAULT_PARAMS.camera.pitch, 'Infinity camera.pitch keeps base');
+  assert.equal(bad.camera.bearing, params.DEFAULT_PARAMS.camera.bearing, 'empty camera.bearing keeps base');
+  assert.equal(bad.maplibre.terrainExaggeration, params.DEFAULT_PARAMS.maplibre.terrainExaggeration, 'invalid terrainExaggeration keeps base');
+  assert.equal(bad.maplibre.hillshade.exaggeration, params.DEFAULT_PARAMS.maplibre.hillshade.exaggeration, 'invalid hillshade.exaggeration keeps base');
+
+  const badNulls = params.mergeParams(params.DEFAULT_PARAMS, {
+    camera: { center: [104, null], zoom: NaN, pitch: null, bearing: -Infinity },
+    maplibre: { terrainExaggeration: NaN, hillshade: { exaggeration: null } },
+  });
+  assert.deepEqual(badNulls.camera.center, params.DEFAULT_PARAMS.camera.center, 'null lat keeps base center');
+  assert.equal(badNulls.camera.zoom, params.DEFAULT_PARAMS.camera.zoom, 'NaN zoom keeps base');
+  assert.equal(badNulls.camera.bearing, params.DEFAULT_PARAMS.camera.bearing, '-Infinity bearing keeps base');
+  assert.equal(badNulls.maplibre.terrainExaggeration, params.DEFAULT_PARAMS.maplibre.terrainExaggeration, 'NaN terrainExaggeration keeps base');
+  assert.equal(badNulls.maplibre.hillshade.exaggeration, params.DEFAULT_PARAMS.maplibre.hillshade.exaggeration, 'null hillshade.exaggeration keeps base');
+
+  const validStrings = params.mergeParams(params.DEFAULT_PARAMS, {
+    camera: { center: ['101.5', '36.2'], zoom: '6.5', pitch: '40', bearing: '-15' },
+    mapstage: { terrainExaggeration: '2.1', hillshade: { exaggeration: '-0.5' } },
+  });
+  assert.deepEqual(validStrings.camera.center, [101.5, 36.2]);
+  assert.equal(validStrings.camera.zoom, 6.5);
+  assert.equal(validStrings.camera.pitch, 40);
+  assert.equal(validStrings.camera.bearing, -15);
+  assert.equal(validStrings.maplibre.terrainExaggeration, 2.1);
+  assert.equal(validStrings.maplibre.hillshade.exaggeration, 0, 'negative hillshade.exaggeration clamped to 0');
+}
+
+// tuner-app.js contract checks for Phase 0 fixes
+assert.match(app, /skinId:\s*\(params\.ui && params\.ui\.skinId\)\s*\|\|\s*undefined/, 'exportParams exports ui.skinId');
+assert.doesNotMatch(app, /\bskin:\s*\(params\.ui && params\.ui\.skinId\)/, 'exportParams no longer exports mismatched ui.skin');
+assert.doesNotMatch(app, /if \(obj\.ui\) Object\.assign\(params\.ui/, 'btn-paste does not bypass mergeParams retired-key stripping');
+assert.match(app, /addHanCityLayer\(\)\.catch\(/, 'async addHanCityLayer attaches .catch()');
+assert.doesNotMatch(app, /b\.innerHTML\s*=\s*'<strong>'/, 'renderSceneList avoids unescaped innerHTML');
+
 const v3 = params.mergeParams(params.DEFAULT_PARAMS, { mapstage: { terrainExaggeration: 2.5 } });
 assert.equal(v3.maplibre.terrainExaggeration, 2.5, 'v3 `mapstage` preset key is read');
 const both = params.mergeParams(params.DEFAULT_PARAMS, {

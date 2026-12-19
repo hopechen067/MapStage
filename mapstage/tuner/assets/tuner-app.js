@@ -97,6 +97,13 @@
   let syncingFromMap = false; // 防止相机回写时循环
   let hanCityLayer = null; // MapLibre custom layer 实例（含 setVisible）
   let terrainRising = false;
+  let riseTimer = 0;
+  function clearRiseTimer() {
+    if (riseTimer) {
+      clearTimeout(riseTimer);
+      riseTimer = 0;
+    }
+  }
 
   // 尝试从 localStorage 恢复。
   try {
@@ -119,7 +126,7 @@
     const out = {
       id: params.id || PRESET_ID,
       label: params.label || DEFAULT_PARAMS.label,
-      version: params.version || 1,
+      version: params.version || DEFAULT_PARAMS.version,
       season: params.season || null,
       camera: {
         center: [round(params.camera.center[0], 4), round(params.camera.center[1], 4)],
@@ -177,7 +184,7 @@
         lightingId: (params.ui && params.ui.lightingId) || 'night',
         themeId: (params.ui && params.ui.themeId) || 'antique',
         islandSideColor: (params.ui && params.ui.islandSideColor) || '#6d4a36',
-        skin: (params.ui && params.ui.skinId) || undefined,
+        skinId: (params.ui && params.ui.skinId) || undefined,
         basemapId: (params.ui && params.ui.basemapId) || undefined,
       },
       cities: {
@@ -1093,7 +1100,7 @@
   // ============================================================
   // UI 绑定：控件 ↔ params
   // ============================================================
-  function refreshAllControls() {
+  function refreshAllControls(opts) {
     document.querySelectorAll('.ctrl').forEach(function (el) {
       const key = el.dataset.key;
       const type = el.dataset.type || 'number';
@@ -1125,7 +1132,7 @@
       }
     });
 
-    if (vectorCtl) vectorCtl.syncUi();
+    if (vectorCtl && !(opts && opts.skipVectorSync)) vectorCtl.syncUi();
     document.getElementById('st-preset').textContent = params.id || PRESET_ID;
     document.getElementById('btn-ref').classList.toggle('active', !!params.ui.showRef);
     document.getElementById('btn-water').classList.toggle('active', !!params.ui.showWater);
@@ -1260,10 +1267,11 @@
   }
 
   function applyBaseline() {
+    clearRiseTimer();
     params = deepClone(DEFAULT_PARAMS);
     params.season = null;
     updateRefImage();
-    refreshAllControls();
+    refreshAllControls({ skipVectorSync: true });
     applyCssOverlays();
     applyMapStylesNow();
     applyCamera(true);
@@ -1327,13 +1335,13 @@
       try {
         const text = await navigator.clipboard.readText();
         const obj = JSON.parse(text);
-        params = mergeParams(DEFAULT_PARAMS, obj);
-        if (obj.ui) Object.assign(params.ui, (function (src) { var copy = {}; Object.keys(src).forEach(function (k) { if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype') copy[k] = src[k]; }); return copy; })(obj.ui));
-        if (Object.prototype.hasOwnProperty.call(obj, 'season')) {
-          params.season = obj.season;
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+          throw new Error('preset must be a JSON object');
         }
+        clearRiseTimer();
+        params = mergeParams(DEFAULT_PARAMS, obj);
         updateRefImage();
-        refreshAllControls();
+        refreshAllControls({ skipVectorSync: true });
         applyCssOverlays();
         applyMapStylesNow();
         updateRegionIsolate();
@@ -1842,11 +1850,9 @@
       } catch (e) {
         console.warn('拆出蒙版添加失败', e);
       }
-      try {
-        addHanCityLayer();
-      } catch (e) {
+      addHanCityLayer().catch(function (e) {
         console.warn('城池层添加失败', e);
-      }
+      });
       applyCssOverlays();
       applyMapStylesNow();
       syncVector();
@@ -2061,7 +2067,7 @@
     function setSw(id, on) {
       const el = document.getElementById(id);
       if (!el) return;
-      el.classList.toggle('on', !!on);
+      el.classList.toggle('active', !!on);
       el.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
     setSw('sw-sat', (params.maplibre.satellite.opacity || 0) > 0.05);
@@ -2196,7 +2202,8 @@
     persist();
   }
 
-  function applySkinFromCatalog(id) {
+  function applySkinFromCatalog(id, opts) {
+    opts = opts || {};
     var VP = window.AntiqueVectorPaint;
     if (!VP || !id) return;
     var skin = VP.SKINS.filter(function (s) { return s.id === id; })[0];
@@ -2207,8 +2214,8 @@
     Object.keys(c).forEach(function (k) {
       if (Object.prototype.hasOwnProperty.call(params.css, k)) params.css[k] = c[k];
     });
-    applyCssOverlays();
-    if (map && typeof VP.applyVectorPaint === 'function') {
+    if (!opts.skipRefresh) applyCssOverlays();
+    if (!opts.skipMap && map && typeof VP.applyVectorPaint === 'function') {
       try { VP.applyVectorPaint(map, VP.normalizePaint(skin.paint)); } catch (eSk) { /* raster stack may lack vector layers */ }
     }
     if (skin.paint && skin.paint.water && params.maplibre && params.maplibre.water) {
@@ -2219,15 +2226,16 @@
         var prevA = parseColor(params.maplibre.water[row[0]]).a;
         params.maplibre.water[row[0]] = toRgba(skinColors[row[1]], prevA);
       });
-      applyMapStylesNow();
+      if (!opts.skipMap) applyMapStylesNow();
     }
-    refreshAllControls();
+    if (!opts.skipRefresh) refreshAllControls({ skipVectorSync: !!opts.skipVectorSync });
   }
 
   function applyScene(id) {
     const scene = SHOW_SCENES.filter(function (s) { return s.id === id; })[0];
     if (!scene) return;
     stopGlobeSpin();
+    clearRiseTimer();
     params.ui.sceneId = id;
     if (scene.viewMode) params.ui.viewMode = scene.viewMode;
     const u = scene.ui || {};
@@ -2251,7 +2259,7 @@
     if (satScene && noSatStyle && window.AntiqueTunerVector) {
       // 与点「卫星」按钮同一路径：样式参数 + 皮肤
       const satStyle = window.AntiqueTunerVector.applyBasemapParams(params, 'satellite');
-      if (satStyle && satStyle.skinId) applySkinFromCatalog(satStyle.skinId);
+      if (satStyle && satStyle.skinId) applySkinFromCatalog(satStyle.skinId, { skipVectorSync: true });
       syncVector();
       updateRoadsVisibility();
     }
@@ -2287,7 +2295,12 @@
     if (scene.spin && params.ui.viewMode === 'globe') startGlobeSpin();
     if (scene.rise && params.ui.viewMode !== 'globe') {
       const riseBtn = document.getElementById('btn-terrain-rise');
-      if (riseBtn) setTimeout(function () { riseBtn.click(); }, 1100);
+      if (riseBtn) {
+        riseTimer = setTimeout(function () {
+          riseTimer = 0;
+          riseBtn.click();
+        }, 1100);
+      }
     }
     syncSceneUi();
     syncLookToggles();
@@ -2303,7 +2316,12 @@
       b.type = 'button';
       b.className = 'scene-item';
       b.setAttribute('data-scene', s.id);
-      b.innerHTML = '<strong>' + s.title + '</strong><span>' + (s.blurb || '') + '</span>';
+      const strong = document.createElement('strong');
+      strong.textContent = s.title || '';
+      const span = document.createElement('span');
+      span.textContent = s.blurb || '';
+      b.appendChild(strong);
+      b.appendChild(span);
       if (s.blurb) b.title = s.blurb;
       b.addEventListener('click', function () { applyScene(s.id); });
       host.appendChild(b);
@@ -2415,7 +2433,7 @@
         persist: persist,
         toast: toast,
         applySkin: applySkinFromCatalog,
-        afterBasemap: function () { applyMapStylesNow(); updateRoadsVisibility(); refreshAllControls(); syncLookToggles(); },
+        afterBasemap: function () { applyMapStylesNow(); refreshAllControls({ skipVectorSync: true }); syncLookToggles(); },
         afterPaint: function () { applyVectorWaterPaint(params.maplibre.water); },
       });
     }

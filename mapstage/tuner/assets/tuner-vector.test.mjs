@@ -1,7 +1,12 @@
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
 const require = createRequire(import.meta.url);
+const here = dirname(fileURLToPath(import.meta.url));
 const VP = require('./vector-paint.js');
 const TV = require('./tuner-vector.js');
 const params = require('./tuner-params.js');
@@ -186,4 +191,275 @@ TV.BASEMAP_STYLES.forEach((style) => {
   assert.equal(p.vector.nightRaster, false);
   assert.equal(p.ui.showWater, true);
 }
+
+// ---- mount(ctx) 行为回归：夜光失败可重试、destroy 取消 RAF、调色不重建底图栏 / 不逐帧 persist、底图切换只刷一次 ----
+{
+  function makeEl(tag, id) {
+    const attrs = {};
+    const listeners = {};
+    const classSet = new Set();
+    const el = {
+      tagName: tag.toUpperCase(),
+      id: id || '',
+      children: [],
+      textContent: '',
+      value: '',
+      title: '',
+      type: '',
+      _innerHtmlSets: 0,
+      get className() { return Array.from(classSet).join(' '); },
+      set className(v) {
+        classSet.clear();
+        String(v || '').split(/\s+/).filter(Boolean).forEach((c) => classSet.add(c));
+      },
+      classList: {
+        contains(c) { return classSet.has(c); },
+        toggle(c, force) {
+          const on = force === undefined ? !classSet.has(c) : !!force;
+          if (on) classSet.add(c);
+          else classSet.delete(c);
+          return on;
+        },
+      },
+      get innerHTML() { return ''; },
+      set innerHTML(v) {
+        el._innerHtmlSets += 1;
+        if (v === '') el.children = [];
+      },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+      appendChild(child) { el.children.push(child); return child; },
+      addEventListener(type, fn) { (listeners[type] || (listeners[type] = [])).push(fn); },
+      dispatch(type) { (listeners[type] || []).forEach((fn) => fn({ target: el })); },
+    };
+    return el;
+  }
+
+  function createEnv() {
+    const byId = {};
+    [
+      'basemap-list', 'skin-list', 'color-list', 'elev-list',
+      'btn-relief', 'btn-contour', 'btn-landcover', 'btn-lights', 'btn-night-raster',
+      'relief-opacity', 'relief-opacity-val', 'btn-vector-reset',
+    ].forEach((id) => { byId[id] = makeEl('div', id); });
+
+    const doc = {
+      getElementById(id) { return byId[id] || null; },
+      createElement(tag) {
+        if (tag === 'canvas') {
+          return {
+            width: 0,
+            height: 0,
+            getContext() { return { drawImage() {} }; },
+            toDataURL() { return 'data:image/jpeg;base64,ok'; },
+          };
+        }
+        return makeEl(tag);
+      },
+      querySelectorAll(sel) {
+        if (sel === '#basemap-list .chip') return byId['basemap-list'].children;
+        if (sel === '#skin-list .chip') return byId['skin-list'].children;
+        return [];
+      },
+    };
+
+    const rafQueue = new Map();
+    const cancelledRafs = [];
+    let nextRaf = 1;
+    const timers = new Map();
+    let nextTimer = 1;
+    const images = [];
+    function FakeImage() {
+      const inst = { naturalWidth: 4, naturalHeight: 2, onload: null, onerror: null, src: '' };
+      images.push(inst);
+      return inst;
+    }
+
+    const sandbox = {
+      document: doc,
+      console: { warn() {} },
+      Image: FakeImage,
+      AntiqueVectorPaint: Object.assign({}, VP, {
+        applyVectorPaint() { sandbox._paintCalls += 1; },
+        applyElevationRamp() { sandbox._rampCalls += 1; },
+      }),
+      requestAnimationFrame(cb) {
+        const id = nextRaf++;
+        rafQueue.set(id, cb);
+        return id;
+      },
+      cancelAnimationFrame(id) {
+        cancelledRafs.push(id);
+        rafQueue.delete(id);
+      },
+      setTimeout(cb) {
+        const id = nextTimer++;
+        timers.set(id, cb);
+        return id;
+      },
+      clearTimeout(id) { timers.delete(id); },
+      _paintCalls: 0,
+      _rampCalls: 0,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(readFileSync(join(here, 'tuner-vector.js'), 'utf8'), sandbox);
+
+    const sources = {};
+    const layers = { hillshade: { id: 'hillshade' } };
+    const map = {
+      getSource(id) { return sources[id] || null; },
+      addSource(id, spec) { sources[id] = spec; },
+      getLayer(id) { return layers[id] || null; },
+      addLayer(spec) { layers[spec.id] = spec; },
+      getStyle() { return { layers: Object.values(layers) }; },
+      setLayoutProperty(id, k, v) {
+        if (layers[id]) {
+          layers[id].layout = layers[id].layout || {};
+          layers[id].layout[k] = v;
+        }
+      },
+      setPaintProperty() {},
+    };
+
+    const state = params.mergeParams(params.DEFAULT_PARAMS, {});
+    const toasts = [];
+    const applySkinCalls = [];
+    let persistCalls = 0;
+    let afterBasemapCalls = 0;
+    let nightLights = TV.resolveNightConfig({ image: 'https://example.test/night.png' });
+
+    const ctl = sandbox.AntiqueTunerVector.mount({
+      params: () => state,
+      map: () => map,
+      isReady: () => true,
+      tileConfig: () => ({ nightLights }),
+      persist: () => { persistCalls += 1; },
+      toast: (msg) => { toasts.push(msg); },
+      applySkin: (id, opts) => {
+        applySkinCalls.push({ id, opts });
+        state.ui.skinId = id;
+      },
+      afterBasemap: () => { afterBasemapCalls += 1; },
+    });
+
+    return {
+      byId, sandbox, map, sources, layers, state, ctl, images, toasts, applySkinCalls,
+      rafQueue, cancelledRafs, timers,
+      getPersistCalls: () => persistCalls,
+      getAfterBasemapCalls: () => afterBasemapCalls,
+      flushRafs() {
+        for (const [id, cb] of Array.from(rafQueue.entries())) {
+          rafQueue.delete(id);
+          cb();
+        }
+      },
+      flushTimers() {
+        for (const [id, cb] of Array.from(timers.entries())) {
+          timers.delete(id);
+          cb();
+        }
+      },
+    };
+  }
+
+  // 1) night-raster transient failure resets to idle and retries cleanly
+  {
+    const env = createEnv();
+    env.state.vector.nightRaster = true;
+    env.ctl.applyToMap();
+    assert.equal(env.images.length, 1, 'first night raster attempt constructs Image');
+    env.images[0].onerror();
+    assert.equal(env.toasts.length, 1, 'transient failure toasts once');
+    assert.equal(env.layers[TV.NIGHT_LAYER_ID], undefined, 'no night layer added on error');
+
+    // retry when toggled back on / applied again
+    env.state.vector.nightRaster = false;
+    env.ctl.applyToMap();
+    env.state.vector.nightRaster = true;
+    env.ctl.applyToMap();
+    assert.equal(env.images.length, 2, 'night raster retries after transient error instead of latching failed');
+    env.images[1].onload();
+    assert.ok(env.sources[TV.NIGHT_SOURCE_ID], 'retry adds nightLights source');
+    assert.ok(env.layers[TV.NIGHT_LAYER_ID], 'retry adds night-lights layer');
+    env.ctl.destroy();
+  }
+
+  // 2) color-picker input avoids #basemap-list rebuild and per-tick persist; updates via RAF & persists on change/debounce
+  {
+    const env = createEnv();
+    env.state.ui.basemapId = 'atlas';
+    env.ctl.syncUi();
+    const buildsBefore = env.byId['basemap-list']._innerHtmlSets;
+    const basemapButtonsBefore = env.byId['basemap-list'].children.slice();
+    const atlasBtn = basemapButtonsBefore.find((b) => b.getAttribute('data-basemap') === 'atlas');
+    assert.equal(atlasBtn.classList.contains('active'), true, 'atlas basemap chip starts active');
+
+    const elevInputs = env.byId['elev-list'].children.map((row) => row.children[1]);
+    for (let k = 0; k < 5; k++) {
+      elevInputs[0].value = '#10203' + k;
+      elevInputs[0].dispatch('input');
+    }
+    assert.equal(env.byId['basemap-list']._innerHtmlSets, buildsBefore, '#basemap-list is NOT rebuilt on elev input');
+    assert.strictEqual(env.byId['basemap-list'].children[0], basemapButtonsBefore[0], 'basemap button nodes preserved');
+    assert.equal(atlasBtn.classList.contains('active'), false, 'atlas chip active class toggled off in-place');
+    assert.equal(env.state.ui.basemapId, null, 'customizing elevation stop clears basemapId');
+    assert.equal(env.getPersistCalls(), 0, 'ctx.persist is not called synchronously on every elev input tick');
+    assert.equal(env.rafQueue.size, 1, 'multiple elev input ticks coalesce into one RAF');
+    env.flushRafs();
+    assert.equal(env.sandbox._rampCalls, 1, 'RAF flushes elevation ramp once');
+
+    elevInputs[0].dispatch('change');
+    assert.equal(env.getPersistCalls(), 1, 'change flushes persist once');
+    assert.equal(env.timers.size, 0, 'change clears pending debounce timer');
+
+    // layer color input also debounces persist and persists after debounce timer
+    const colorInputs = env.byId['color-list'].children
+      .filter((n) => n.className === 'color-row')
+      .map((row) => row.children[1]);
+    colorInputs[0].value = '#112233';
+    colorInputs[0].dispatch('input');
+    colorInputs[0].value = '#445566';
+    colorInputs[0].dispatch('input');
+    assert.equal(env.getPersistCalls(), 1, 'color input does not persist synchronously');
+    env.flushTimers();
+    assert.equal(env.getPersistCalls(), 2, 'debounced timer persists once after color input settles');
+    env.ctl.destroy();
+  }
+
+  // 3) destroy() cancels pending rafId and pending debounce timer
+  {
+    const env = createEnv();
+    env.ctl.syncUi();
+    const colorInputs = env.byId['color-list'].children
+      .filter((n) => n.className === 'color-row')
+      .map((row) => row.children[1]);
+    colorInputs[0].value = '#abcdef';
+    colorInputs[0].dispatch('input');
+    assert.equal(env.rafQueue.size, 1, 'RAF pending before destroy');
+    const pendingRafId = Array.from(env.rafQueue.keys())[0];
+    assert.equal(env.timers.size, 1, 'debounce timer pending before destroy');
+    assert.equal(typeof env.ctl.destroy, 'function', 'mount returns destroy()');
+    env.ctl.destroy();
+    assert.deepEqual(env.cancelledRafs, [pendingRafId], 'destroy cancels pending rafId');
+    assert.equal(env.rafQueue.size, 0, 'RAF queue cleared by destroy');
+    assert.equal(env.timers.size, 0, 'persist timer cleared by destroy');
+  }
+
+  // 4) basemap switch passes skipRefresh/skipMap to ctx.applySkin and rebuilds controls once
+  {
+    const env = createEnv();
+    env.ctl.syncUi();
+    const buildsBefore = env.byId['basemap-list']._innerHtmlSets;
+    const inkBtn = env.byId['basemap-list'].children.find((b) => b.getAttribute('data-basemap') === 'ink');
+    inkBtn.dispatch('click');
+    assert.equal(env.applySkinCalls.length, 1);
+    assert.equal(env.applySkinCalls[0].id, 'ink');
+    assert.equal(env.applySkinCalls[0].opts.skipRefresh, true);
+    assert.equal(env.applySkinCalls[0].opts.skipMap, true);
+    assert.equal(env.getAfterBasemapCalls(), 1);
+    assert.equal(env.byId['basemap-list']._innerHtmlSets, buildsBefore + 1, 'basemap switch rebuilds basemap list exactly once');
+    env.ctl.destroy();
+  }
+}
+
 console.log('tuner-vector.test.mjs ok');

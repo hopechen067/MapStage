@@ -46,12 +46,17 @@
     (async function boot() {
       var q = new URLSearchParams(location.search);
       var storyUrl = new URL(q.get('story') || 'examples/story-hexi.json', location.href);
-      var storyText = await (await fetch(storyUrl)).text();
+      var storyRes = await fetch(storyUrl);
+      if (!storyRes.ok) throw new Error('Failed to load story (' + storyRes.status + '): ' + storyUrl);
+      var storyText = await storyRes.text();
       var story = JSON.parse(storyText);
       var presetText = '{}';
       var preset = {};
       if (story.preset) {
-        presetText = await (await fetch(new URL(story.preset, storyUrl))).text();
+        var presetUrl = new URL(story.preset, storyUrl);
+        var presetRes = await fetch(presetUrl);
+        if (!presetRes.ok) throw new Error('Failed to load preset (' + presetRes.status + '): ' + presetUrl);
+        presetText = await presetRes.text();
         preset = JSON.parse(presetText);
       }
       var stage = await MapStage.mount(document.getElementById('stage'), { preset: preset, story: story, preserve: true });
@@ -63,7 +68,7 @@
         else if (Array.isArray(v)) v.forEach(walk);
         else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { walk(v[k]); });
       })([story.sites, story.cards, story.beats]);
-      await Promise.all(['400', '600', '700', '900'].map(function (w) {
+      await Promise.all(['600', '700', '900'].map(function (w) {
         return document.fonts.load(w + ' 20px "Noto Serif SC"', allText).catch(function () {});
       }));
       await document.fonts.ready;
