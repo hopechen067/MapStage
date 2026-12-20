@@ -21,6 +21,7 @@ description: MapStage — 历史视频的叙事地图舞台（MapLibre GL JS 5.6
 - 需要过国内视频平台审核的中国地图画面。
 - 需要按时间逐帧截取、可断点续拍的地图镜头。
 - **例外（Play）**：需要同款古卷地图的城池策略 / 互动演示页，可用 `MapStageBoard`（`tuner/assets/mapstage-board.js`），规则由使用者自写，见 [references/play.md](references/play.md)。
+- **三维地质建模（Geology）**：需要三维地质块、多层地层褶皱 / 断层 / 侵入体、动态剖切、掀盖透视、分层爆裂或钻孔数据可视化时，使用 `MapStageGeology`（`tuner/assets/mapstage-geology.js` + `mapstage-geology-gl.js`）与 `story.geology` / `geology.json` v1，见 [references/geology.md](references/geology.md)。
 
 不用于：通用交互式 Web 地图产品、导航测绘、与地图无关的视频特效。
 
@@ -34,7 +35,7 @@ description: MapStage — 历史视频的叙事地图舞台（MapLibre GL JS 5.6
 6. **低清预览**：960×540@10 给用户看节奏、构图；跑合规自检。**停在这里等用户确认。**
 7. **终版**：确认后 1920×1080@30，`precacheViewports` 后逐帧 `seek` + 截图；抽 1080 整帧检查细纹理。
 
-起步模板：`site/examples/story-hexi.html`（完整叙事）、`site/examples/route-march.html`（路线行进）、`site/examples/seek-contract.html`（时间契约）、`site/examples/camera-fit.html`（自动取景）、`site/examples/board-basic.html`（游戏地图）。正式运行时位于 `tuner/assets/mapstage-story.js`（`MapStage`）、`tuner/assets/mapstage-look.js`（`MapStageLook`）、`tuner/assets/mapstage-board.js`（`MapStageBoard`）。
+起步模板：`site/examples/story-hexi.html`（完整叙事）、`site/examples/route-march.html`（路线行进）、`site/examples/seek-contract.html`（时间契约）、`site/examples/camera-fit.html`（自动取景）、`site/examples/board-basic.html`（游戏地图）、`site/examples/geology-block.html`（3D 地质块）、`site/examples/geology-slice.html`（叙事动态剖切）。正式运行时位于 `tuner/assets/mapstage-story.js`（`MapStage`）、`tuner/assets/mapstage-look.js`（`MapStageLook`）、`tuner/assets/mapstage-board.js`（`MapStageBoard`）、`tuner/assets/mapstage-geology.js` + `mapstage-geology-gl.js`（`MapStageGeology`）。
 
 ## 硬规则
 
@@ -79,12 +80,12 @@ description: MapStage — 历史视频的叙事地图舞台（MapLibre GL JS 5.6
 ## 参考
 
 - 入门：[overview](references/overview.md) · [quickstart](references/quickstart.md) · [install](references/install.md) · [examples-guide](references/examples-guide.md)
-- 规范：[look](references/look.md) · [story-spec](references/story-spec.md) · [camera](references/camera.md) · [compliance](references/compliance.md) · [hosts](references/hosts.md) · [play](references/play.md)
-- API：[api](references/api.md) · [api-story](references/api-story.md) · [api-board](references/api-board.md) · [api-look](references/api-look.md)（`MapStage` / `MapStageLook` / `MapStage.hosts` / `MapStageBoard` / `MapStageVectorPaint` / `MapStageFx` / `REGION_ISOLATE`）
+- 规范：[look](references/look.md) · [story-spec](references/story-spec.md) · [camera](references/camera.md) · [compliance](references/compliance.md) · [hosts](references/hosts.md) · [play](references/play.md) · [geology](references/geology.md)
+- API：[api](references/api.md) · [api-story](references/api-story.md) · [api-board](references/api-board.md) · [api-look](references/api-look.md)（`MapStage` / `MapStageLook` / `MapStage.hosts` / `MapStageBoard` / `MapStageGeology` / `MapStageVectorPaint` / `MapStageFx` / `REGION_ISOLATE`）
 - 参数与配置：[参数列表说明](references/参数列表说明.md) · [tested-config](references/tested-config.md) · [runtime-perf](references/runtime-perf.md) · [city-tier-schema](references/city-tier-schema.md) · [water-overlay](references/water-overlay.md) · [tuner-workflow](references/tuner-workflow.md)
 - 背景：[lessons-long-march](references/lessons-long-march.md)（规则从哪来）· [roadmap](references/roadmap.md)
-- Schema：[map-preset](schemas/map-preset.schema.json) · [story](schemas/story.schema.json) · [sample-sites](schemas/sample-sites.schema.json)
-- 调参台源码：`tuner/index.html`；模块 `tuner/assets/tuner-app.js`（顶层协调）+ `tuner-isolate.js`（区域拆出 / 地形岛）+ `tuner-map.js`（地图 / 瓦片 / 镜头 / 投影）+ `tuner-vector.js`（配色面板 UI，复用纯函数模块 `mapstage-look.js`）+ `tuner-params.js` / `tuner-util.js`（参数与纯函数）+ `tuner-shell.js`（顶栏 / 分区导航 / 明暗）；样式共用设计 token `tuner/assets/tokens.css` + `tuner/assets/tuner.css`（旧 `vector-layers.html`、`hexi-map-shot.html` 已退役）。
+- Schema：[map-preset](schemas/map-preset.schema.json) · [story](schemas/story.schema.json) · [geology](schemas/geology.schema.json) · [sample-sites](schemas/sample-sites.schema.json)
+- 调参台源码：`tuner/index.html`；模块 `tuner/assets/tuner-app.js`（顶层协调）+ `tuner-isolate.js`（区域拆出 / 地形岛）+ `tuner-map.js`（地图 / 瓦片 / 镜头 / 投影）+ `tuner-vector.js`（配色面板 UI，复用纯函数模块 `mapstage-look.js`）+ `tuner-geology.js`（三维地质建模面板）+ `tuner-params.js` / `tuner-util.js`（参数与纯函数）+ `tuner-shell.js`（顶栏 / 分区导航 / 明暗）；样式共用设计 token `tuner/assets/tokens.css` + `tuner/assets/tuner.css`（旧 `vector-layers.html`、`hexi-map-shot.html` 已退役）。
 
 ## 校验
 

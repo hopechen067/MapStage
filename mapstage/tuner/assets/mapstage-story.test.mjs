@@ -677,4 +677,159 @@ assert.deepEqual(M.validateStory(hexi), { ok: true, errors: [] });
   assert.equal(sizes.size, tiers.length, 'all 7 tiers use distinct font sizes');
 }
 
+// story.geology：schema、lintStory 与 mount 懒加载 / renderAt / precache / destroy 生命周期
+{
+  const Geo = require('./mapstage-geology.js');
+  const geoStory = clone(hexi);
+  geoStory.geology = {
+    template: 'hexi-qilian',
+    initial: { slice: 0, sliceAzimuth: 35, surfaceMode: 'blend', lidLift: 0, showFaults: true },
+    keyframes: [
+      { t: 0, slice: 0, lidLift: 0 },
+      { t: 6, slice: 0.52, lidLift: 1200, ease: 'smooth' },
+      { t: 12, slice: 0.58, explode: 0.35 },
+    ],
+  };
+  assert.deepEqual(schemaErrors(geoStory), [], 'story.geology template+keyframes matches story.schema.json');
+  assert.equal(M.validateStory(geoStory).ok, true);
+
+  const inlineStory = clone(hexi);
+  inlineStory.geology = { model: Geo.getTemplate('loess-plateau'), keyframes: [{ t: 0, slice: 0.1 }, { t: 8, slice: 0.5 }] };
+  assert.deepEqual(schemaErrors(inlineStory), [], 'story.geology inline model matches schema');
+  assert.equal(M.validateStory(inlineStory).ok, true);
+
+  const missingModel = clone(hexi);
+  missingModel.geology = { keyframes: [{ t: 0, slice: 0 }] };
+  rejects(missingModel, /geology：需要提供 model.*或 template/);
+
+  const badOrder = clone(geoStory);
+  badOrder.geology.keyframes = [{ t: 6, slice: 0.3 }, { t: 4, slice: 0.5 }];
+  rejects(badOrder, /geology\.keyframes\[1\]：t 必须按升序排列/);
+
+  const outOfRange = clone(geoStory);
+  outOfRange.geology.keyframes = [{ t: 0, slice: 0 }, { t: 99, slice: 0.5 }];
+  rejects(outOfRange, /geology\.keyframes\[1\]：t 必须在 0\.\.duration/);
+
+  const badInline = clone(hexi);
+  badInline.geology = { model: { version: 2, strata: [] } };
+  rejects(badInline, /geology\.model：/);
+
+  // mount() 懒加载 mapstage-geology.js + mapstage-geology-gl.js 并驱动 renderAt / refreshTopo / destroy
+  const vm = await import('node:vm');
+  const storySrc = readFileSync(join(here, 'mapstage-story.js'), 'utf8');
+  const VP = require('./vector-paint.js');
+  const Look = require('./mapstage-look.js');
+  const Fx = require('./map-fx.js');
+  const makeEl = (tag = 'div') => {
+    const classes = new Set();
+    const el = {
+      tagName: tag.toUpperCase(), className: '', children: [], parentNode: null,
+      clientWidth: 1280, clientHeight: 720, offsetHeight: 0,
+      style: { setProperty(k, v) { this[k] = v; } },
+      classList: { add(c) { classes.add(c); }, remove(c) { classes.delete(c); }, contains(c) { return classes.has(c); } },
+      setAttribute() {}, getAttribute() {},
+      appendChild(c) { c.parentNode = el; el.children.push(c); return c; },
+      removeChild(c) { const i = el.children.indexOf(c); if (i >= 0) el.children.splice(i, 1); c.parentNode = null; },
+      remove() { if (el.parentNode) el.parentNode.removeChild(el); },
+      querySelector() { return null; },
+    };
+    return el;
+  };
+  const scripts = [];
+  const head = makeEl('head');
+  const maps = [];
+  class FakeMarker {
+    constructor(o) { this.el = o.element; }
+    setLngLat(ll) { this.ll = ll; return this; }
+    getLngLat() { return this.ll; }
+    setRotation() { return this; }
+    addTo() { return this; }
+  }
+  class FakeMap {
+    constructor(cfg) { this.cfg = cfg; this.listeners = {}; this.layers = {}; this.sources = {}; this.style = { _loaded: false, layers: [] }; maps.push(this); }
+    on(e, fn) { (this.listeners[e] ||= []).push({ fn, once: false }); }
+    once(e, fn) { (this.listeners[e] ||= []).push({ fn, once: true }); }
+    off(e, fn) { this.listeners[e] = (this.listeners[e] || []).filter((x) => x.fn !== fn); }
+    emit(e, p) { const l = (this.listeners[e] || []).slice(); this.listeners[e] = (this.listeners[e] || []).filter((x) => !x.once); l.forEach((x) => x.fn(p)); }
+    addSource(id, s) { this.sources[id] = { spec: s, setData() {} }; }
+    getSource(id) { return this.sources[id]; }
+    addLayer(l) { this.layers[l.id] = l; }
+    getLayer(id) { return this.layers[id]; }
+    getLayoutProperty(id, k) { return this.layers[id]?.layout?.[k]; }
+    setLayoutProperty(id, k, v) { if (this.layers[id]) { (this.layers[id].layout ||= {})[k] = v; } }
+    getStyle() { return { layers: Object.values(this.layers) }; }
+    getContainer() { return this.cfg.container; }
+    getBounds() { return { contains: () => true }; }
+    jumpTo() {}
+    triggerRepaint() {}
+    remove() { this.removed = true; }
+  }
+  const geoLog = { attachCount: 0, renderedTs: [], refreshCount: 0, destroyed: false };
+  const fakeGeoGL = {
+    attach(_map, model, opts) {
+      geoLog.attachCount++;
+      geoLog.modelId = model.id;
+      geoLog.initialState = opts.state;
+      return {
+        renderAt(t) { geoLog.renderedTs.push(t); },
+        refreshTopo() { geoLog.refreshCount++; },
+        destroy() { geoLog.destroyed = true; },
+      };
+    },
+  };
+  const ctx = {
+    console, URL, setTimeout, clearTimeout, Promise,
+    document: {
+      head: { appendChild(s) { if (s.tagName === 'SCRIPT') scripts.push(s); return head.appendChild(s); }, children: head.children },
+      createElement: makeEl,
+      createTextNode: (v) => ({ nodeValue: v }),
+      getElementById: () => null,
+      fonts: { ready: Promise.resolve() },
+    },
+    getComputedStyle: () => ({ position: 'static' }),
+    location: { href: 'http://localhost/studio/' },
+    maplibregl: { Map: FakeMap, Marker: FakeMarker },
+    MapStageVectorPaint: VP,
+    MapStageFx: Object.assign({}, Fx, {
+      waitIdle: () => Promise.resolve({ ok: true }),
+      precacheViewports: () => Promise.resolve(),
+    }),
+    MapStageLook: Look,
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.runInNewContext(storySrc, ctx);
+
+  const miniGeoStory = {
+    version: 1, id: 'mini-geo', duration: 10,
+    sites: [{ id: 'a', name: '武威', lngLat: [102.64, 37.93] }],
+    shots: [{ t: 0, center: [100.5, 38.6], zoom: 6, pitch: 55 }],
+    geology: { template: 'hexi-qilian', keyframes: [{ t: 0, slice: 0 }, { t: 10, slice: 0.6 }] },
+  };
+  const mountP = ctx.MapStage.mount(makeEl(), { story: miniGeoStory, assetBase: 'http://localhost/studio/' });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(scripts.length, 1, 'first lazily loads mapstage-geology.js');
+  assert.match(scripts[0].src, /assets\/mapstage-geology\.js$/);
+  ctx.MapStageGeology = Geo;
+  scripts[0].onload();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(scripts.length, 2, 'then lazily loads mapstage-geology-gl.js');
+  assert.match(scripts[1].src, /assets\/mapstage-geology-gl\.js$/);
+  ctx.MapStageGeologyGL = fakeGeoGL;
+  scripts[1].onload();
+  await new Promise((r) => setTimeout(r, 0));
+  maps[0].emit('load');
+  const stage = await mountP;
+  assert.equal(geoLog.attachCount, 1);
+  assert.equal(geoLog.modelId, 'hexi-qilian');
+  assert.ok(stage.geology, 'stage exposes geology controller');
+  assert.deepEqual(geoLog.renderedTs, [0], 'initial render(0) drove geology renderAt(0)');
+  stage.render(5);
+  assert.deepEqual(geoLog.renderedTs, [0, 5], 'stage.render(5) drove geology renderAt(5)');
+  await stage.precache();
+  assert.equal(geoLog.refreshCount, 1, 'precache refreshes frozen DEM topoGrid');
+  stage.destroy();
+  assert.equal(geoLog.destroyed, true, 'stage.destroy disposes geology controller');
+}
+
 console.log('mapstage-story.test ok');

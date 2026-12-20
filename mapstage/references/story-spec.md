@@ -165,6 +165,26 @@ Story 层回答：**讲什么、第几秒讲到哪**。它把长征 14 期里每
 
 `full` 标出哪些时间段是全图，自检时要求台湾 / 海南 / 南海诸岛在画内；这些时段自动画南海十段线（`tenDash` 默认 `true`，写 `false` 才关，自担审核风险）。规则见 [合规](compliance.md)。
 
+## geology 地质块 {#geology}
+
+可选：在地图上叠加三维地质块与确定性剖切/掀盖/爆裂关键帧（见 [地质建模](geology.md) 与 [geology.schema.json](../schemas/geology.schema.json)）：
+
+```json
+{
+  "geology": {
+    "template": "hexi-qilian",
+    "initial": { "slice": 0, "sliceAzimuth": 35, "surfaceMode": "blend", "showFaults": true },
+    "keyframes": [
+      { "t": 0, "slice": 0, "lidLift": 0 },
+      { "t": 6, "slice": 0.55, "lidLift": 1800, "ease": "smooth" }
+    ]
+  }
+}
+```
+
+- `model`（外链路径或内联 `geology.json` 对象）与 `template`（内置模板 id）二选一；
+- `keyframes[].t` 必须在 `0..duration` 且按升序排列；`MapStage.mount()` 仅在存在 `story.geology` 时按需懒加载 `mapstage-geology.js` 与 `mapstage-geology-gl.js`，`precache()` 会冻结 DEM 采样以保证逐帧复现。
+
 ## 运行时校验
 
 渲染前与挂载时分两段校验，任何一条不过都**拒绝渲染**而不是带病出片：

@@ -38,6 +38,9 @@ const order = [
   'tuner-isolate.js',
   'tuner-map.js',
   'tuner-vector.js',
+  'mapstage-geology.js',
+  'mapstage-geology-gl.js',
+  'tuner-geology.js',
   'tuner-app.js',
   'tuner-shell.js',
 ].map((f) => html.indexOf('assets/' + f));
@@ -45,7 +48,7 @@ assert.ok(order.every((i) => i > 0), 'index.html loads all tuner modules');
 assert.deepEqual(
   order.slice().sort((a, b) => a - b),
   order,
-  'util → params → look → isolate → map → vector → app → shell'
+  'util → params → look → isolate → map → vector → geology → app → shell'
 );
 
 // --- util ------------------------------------------------------------------
@@ -339,6 +342,41 @@ const scenesJson = JSON.parse(readFileSync(join(here, '..', 'scenes.json'), 'utf
 for (const sc of scenesJson.scenes) {
   assert.equal('showRiverLabels' in (sc.ui || {}), false, sc.id + ' has no retired showRiverLabels');
   assert.equal('showHighlight' in (sc.ui || {}), false, sc.id + ' has no retired showHighlight');
+}
+
+// --- Studio geology module (tuner-geology.js) ------------------------------
+{
+  const geoMod = require(join(here, 'mapstage-geology.js'));
+  const tunerGeo = require(join(here, 'tuner-geology.js'));
+  const tpl = geoMod.getTemplate('hexi-qilian');
+
+  for (const kind of ['fold', 'fault', 'intrusion', 'basin', 'tilt']) {
+    const ev = tunerGeo.createDefaultEvent(kind, tpl.region, 3);
+    assert.equal(ev.type, kind, 'createDefaultEvent produces ' + kind);
+    const copy = JSON.parse(JSON.stringify(tpl));
+    copy.events.push(ev);
+    assert.deepEqual(geoMod.lintGeology(copy), [], 'default ' + kind + ' passes lintGeology');
+  }
+
+  const snippet = tunerGeo.buildStorySnippet(tpl, { slice: 0.4, lidLift: 1200, surfaceMode: 'blend' });
+  assert.ok(snippet.geology && snippet.geology.model && Array.isArray(snippet.geology.keyframes));
+  assert.equal(snippet.geology.initial.slice, 0.4);
+  assert.equal(snippet.geology.initial.lidLift, 1200);
+  assert.ok(snippet.geology.keyframes.length >= 3);
+
+  // applyIsolateRegionToModel uses REGION_ISOLATE_DATA when loaded
+  const isoDataSrc = readFileSync(join(here, 'region-isolate-data.js'), 'utf8');
+  const prevIso = globalThis.REGION_ISOLATE_DATA;
+  try {
+    (new Function('window', isoDataSrc))(globalThis);
+    const byRegion = tunerGeo.applyIsolateRegionToModel(tpl, 'gansu');
+    assert.equal(byRegion.region.kind, 'region');
+    assert.equal(byRegion.region.regionId, 'gansu');
+    assert.deepEqual(geoMod.lintGeology(byRegion), [], 'region-swapped model passes lintGeology');
+  } finally {
+    if (prevIso === undefined) delete globalThis.REGION_ISOLATE_DATA;
+    else globalThis.REGION_ISOLATE_DATA = prevIso;
+  }
 }
 
 console.log('tuner-modules.test.mjs ok');

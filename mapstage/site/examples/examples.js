@@ -16,6 +16,7 @@
     { id: 'compliance', title: '合规 Compliance', blurb: '合规全图、十段线、自检与拒绝渲染。' },
     { id: 'stage', title: '舞台 Stage', blurb: '逐帧时间契约、预缓存、整段 story.json。' },
     { id: 'play', title: '游戏地图 Play', blurb: 'MapStageBoard：点选、城池、连线、行军动画。' },
+    { id: 'geology', title: '地质建模 Geology', blurb: '三维立体地质块、褶皱断层侵入体、动态剖切、掀盖爆裂与钻孔插值。' },
   ];
 
   // api：用到的接口，写法 `MapStage.mount` / `stage.seek` / `MapStageBoard.create` / `board.setCities` /
@@ -148,6 +149,20 @@
     { id: 'play-sanguo', group: 'play', title: '三分天下 · 回合制原型',
       blurb: '用 MapStageBoard 搭的完整小游戏：征兵、调兵、攻城，魏吴电脑行动。规则是页面自己的。',
       api: ['MapStageBoard.create', 'board.setCities', 'board.march'], spec: 'play' },
+
+    // ── 地质建模 ──
+    { id: 'geology-block', group: 'geology', title: '3D 地质块与构造模板',
+      blurb: '一键切换河西祁连、龙门山、黄土高原、华北裂谷四套典型地质块，实时调顶面融合、剖切与垂向夸张。',
+      api: ['MapStageGeology.create', 'MapStageGeology.getTemplate', 'geo.setModel'], spec: 'geology#templates' },
+    { id: 'geology-slice', group: 'geology', title: '叙事时间轴动态剖切',
+      blurb: 'story.geology 关键帧由同一时刻 t 确定性驱动：推进剖切面、掀盖、分层爆裂，直接支持逐帧录制。',
+      api: ['story.geology', 'MapStage.mount', 'stage.render'], spec: 'geology#story', thumb: 5 },
+    { id: 'geology-explode', group: 'geology', title: '掀盖透视与分层爆裂',
+      blurb: '拖拽掀盖高度、顶盖透明度与爆裂间距，逐层控制显隐与高亮，看清盆地与褶皱深部构造。',
+      api: ['geo.setLid', 'geo.setExplode', 'geo.setLayerVisible', 'geo.highlightLayer'], spec: 'geology#dissect' },
+    { id: 'geology-interactive', group: 'geology', title: '交互拾取与钻孔导入',
+      blurb: '点击三维侧壁或剖切面射线拾取岩性、年代、埋深与近邻断层；粘贴钻孔 CSV 即时更新 3D IDW 残差场。',
+      api: ['geo.on', 'geo.setSlice', 'MapStageGeology.parseBoreholes'], spec: 'geology#boreholes' },
   ];
 
   var GROUP_BY_ID = {};
@@ -161,9 +176,10 @@
   var API_PAGE = {
     MapStage: 'api-story', stage: 'api-story', story: 'story', preset: 'look', window: 'hosts',
     MapStageBoard: 'api-board', board: 'api-board',
+    MapStageGeology: 'geology', geo: 'geology',
     AntiqueVectorPaint: 'api-look', AntiqueMapFx: 'api-look',
   };
-  var STORY_ANCHOR = { look: 'look', sites: 'sites', routes: 'routes', beats: 'labels', shots: 'shots', cards: 'cards', compliance: 'compliance' };
+  var STORY_ANCHOR = { look: 'look', sites: 'sites', routes: 'routes', beats: 'labels', shots: 'shots', cards: 'cards', compliance: 'compliance', geology: 'geology' };
   function apiHref(name) {
     var head = name.split('.')[0];
     var page = API_PAGE[head] || 'api';

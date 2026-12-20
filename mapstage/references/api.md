@@ -8,6 +8,7 @@
 |---|---|---|
 | [Story](api-story.md) | `MapStage`、`MapStage.hosts` | 一份 story.json 挂成逐帧可复现的画面：mount / seek / precache / check，校验与合规，路线、镜头与宿主消息协议 |
 | [Board](api-board.md) | `MapStageBoard` | 游戏与互动页：城池、连线、点选、行军动画 |
+| [地质建模](geology.md) | `MapStageGeology`、`MapStageGeologyGL` | 三维立体地质块、褶皱断层侵入体、动态剖切、掀盖爆裂、钻孔插值与射线拾取 |
 | [底图](api-look.md) | `MapStageLook`、`AntiqueVectorPaint`（`MapStageVectorPaint`）、`AntiqueMapFx`（`MapStageFx`） | 底图样式、夜光、皮肤、图层开关、地形夸张、等 idle、预缓存 |
 
 想先看效果，去 [示例库](../site/examples/index.html)：每个功能一个能直接复制运行的页面。
@@ -20,6 +21,8 @@
 | `MapStageLook` | `tuner/assets/mapstage-look.js` | 稳定（纯 UMD，无 Studio 面板 DOM） |
 | `MapStage.hosts` | `tuner/assets/mapstage-hosts.js` | 稳定（iframe `listen` + 单源 `fingerprint`） |
 | `MapStageBoard` | `tuner/assets/mapstage-board.js` | v0，接口名可能微调 |
+| `MapStageGeology` | `tuner/assets/mapstage-geology.js` | v1（纯数学/网格/射线拾取 UMD，无 DOM/WebGL） |
+| `MapStageGeologyGL` | `tuner/assets/mapstage-geology-gl.js` | v1（WebGL2 Custom Layer，`attach` / `create` 同挂 `MapStageGeology`） |
 | `AntiqueVectorPaint` / `MapStageVectorPaint` | `tuner/assets/vector-paint.js` | 稳定（双别名并存） |
 | `AntiqueMapFx` / `MapStageFx` | `tuner/assets/map-fx.js` | 稳定（双别名并存） |
 | `REGION_ISOLATE` | `tuner/assets/region-isolate.js` | 稳定（UMD） |
@@ -37,6 +40,8 @@
 <script src="studio/assets/mapstage-story.js"></script>  <!-- MapStage -->
 <script src="studio/assets/mapstage-hosts.js"></script>  <!-- MapStage.hosts，只有宿主 iframe 页需要 -->
 <script src="studio/assets/mapstage-board.js"></script>  <!-- MapStageBoard，只有游戏页需要 -->
+<script src="studio/assets/mapstage-geology.js"></script>    <!-- MapStageGeology，三维地质核心（story.geology 也会按需自动加载） -->
+<script src="studio/assets/mapstage-geology-gl.js"></script> <!-- MapStageGeologyGL，WebGL2 三维地质层 -->
 ```
 
 `studio/` 是官网上调参台的目录，脚本可以直接从官网引用，也可以拷到自己项目里。

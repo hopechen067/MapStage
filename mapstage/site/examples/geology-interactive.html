@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>交互拾取与钻孔导入 · MapStage 示例</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #c8c2b4; font: 13px/1.45 system-ui, sans-serif; color: #241b14; }
+    #stage { position: absolute; inset: 0; }
+    .ui { position: absolute; top: 12px; left: 12px; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+          max-width: calc(100% - 24px); padding: 8px 10px; background: rgba(251, 248, 241, 0.94);
+          border: 1px solid #d5c7ae; border-radius: 8px; box-shadow: 0 2px 10px rgba(36, 27, 20, 0.12); }
+    .ui label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+    .ui input[type=range] { width: 96px; accent-color: #9e2a22; }
+    .ui button { font: inherit; font-size: 12px; padding: 4px 9px; border: 1px solid #d5c7ae; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+    .ui output { font: 12px ui-monospace, Consolas, monospace; min-width: 34px; }
+    .card { position: absolute; right: 12px; top: 12px; z-index: 10; width: 256px; padding: 10px 12px;
+            background: rgba(251, 248, 241, 0.95); border: 1px solid #d5c7ae; border-radius: 8px;
+            box-shadow: 0 2px 12px rgba(36, 27, 20, 0.14); }
+    .card h4 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+    .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(36, 27, 20, 0.35); display: inline-block; }
+    .kv { display: grid; grid-template-columns: 64px 1fr; gap: 3px 6px; font-size: 12px; }
+    .kv dt { color: #7a6652; }
+    .kv dd { margin: 0; font-family: ui-monospace, Consolas, monospace; }
+    .drawer { position: absolute; left: 12px; bottom: 12px; z-index: 10; width: 356px; max-width: calc(100% - 24px);
+              padding: 10px 12px; background: rgba(251, 248, 241, 0.96); border: 1px solid #d5c7ae; border-radius: 8px;
+              box-shadow: 0 2px 12px rgba(36, 27, 20, 0.16); display: none; flex-direction: column; gap: 6px; }
+    .drawer.open { display: flex; }
+    .drawer textarea { width: 100%; box-sizing: border-box; height: 112px; font: 11px/1.4 ui-monospace, Consolas, monospace;
+                       padding: 6px; border: 1px solid #d5c7ae; border-radius: 6px; background: #fff; color: #241b14; }
+    .drawer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+    .drawer button { font: inherit; padding: 4px 10px; border: 1px solid #9e2a22; border-radius: 6px; background: #9e2a22; color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div class="ui">
+    <label>剖切
+      <input id="slice" type="range" min="0" max="0.85" step="0.01" value="0.42">
+      <output id="sliceOut">42%</output>
+    </label>
+    <label>方位角
+      <input id="az" type="range" min="0" max="360" step="5" value="35">
+      <output id="azOut">35°</output>
+    </label>
+    <button id="toggleCsv" type="button">钻孔 CSV 导入</button>
+  </div>
+
+  <div class="card" id="pickCard">
+    <h4><span class="sw" id="pickSw" style="background:#d9c497"></span><span id="pickTitle">点击三维岩块或剖面查询地层</span></h4>
+    <dl class="kv" id="pickKv">
+      <dt>提示</dt><dd>点击侧壁、剖切面或顶面可读取岩性、年代与埋深</dd>
+    </dl>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <div style="font-weight:600;font-size:12px;">钻孔分层表 CSV（id,lng,lat,collarElevation,layerId,topDepth,bottomDepth）</div>
+    <textarea id="csv" spellcheck="false">id,lng,lat,collarElevation,layerId,topDepth,bottomDepth
+ZY-1,100.45,38.95,1480,alluvium,0,820
+ZY-1,100.45,38.95,1480,redbeds,820,2280
+ZY-1,100.45,38.95,1480,coal-shale,2280,3420
+WW-2,101.55,38.40,1760,alluvium,0,580
+WW-2,101.55,38.40,1760,redbeds,580,1920
+WW-2,101.55,38.40,1760,coal-shale,1920,3150
+JQ-3,98.85,39.55,1390,alluvium,0,1150
+JQ-3,98.85,39.55,1390,redbeds,1150,2780
+JQ-3,98.85,39.55,1390,coal-shale,2780,3980</textarea>
+    <div class="drawer-foot">
+      <span id="csvStatus">当前 2 口模板钻孔</span>
+      <button id="applyCsv" type="button">应用钻孔 IDW 插值</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script src="../studio/assets/vector-paint.js"></script>
+  <script src="../studio/assets/map-fx.js"></script>
+  <script src="../studio/assets/mapstage-look.js"></script>
+  <script src="../studio/assets/mapstage-story.js"></script>
+  <script src="../studio/assets/mapstage-geology.js"></script>
+  <script src="../studio/assets/mapstage-geology-gl.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function renderPick(hit, prefix) {
+      const kv = $('pickKv');
+      kv.textContent = '';
+      const addRow = (k, v) => {
+        const dt = document.createElement('dt');
+        dt.textContent = k;
+        const dd = document.createElement('dd');
+        dd.textContent = v;
+        kv.append(dt, dd);
+      };
+      if (!hit) {
+        $('pickTitle').textContent = '未命中岩体';
+        $('pickSw').style.background = '#d9c497';
+        addRow('操作', '点击三维地质块侧壁或剖切面');
+        return;
+      }
+      $('pickTitle').textContent = (prefix || '') + (hit.name || hit.layer || '未知岩层');
+      $('pickSw').style.background = hit.color || '#c48374';
+      if (hit.kind === 'intrusion') {
+        addRow('类型', '侵入岩 · ' + (hit.lithologyLabel || hit.lithology));
+      } else {
+        addRow('年代', hit.age || '—');
+        addRow('岩性', hit.lithologyLabel || hit.lithology || '—');
+      }
+      addRow('高程', Math.round(hit.elevation) + ' m');
+      addRow('埋深', Math.max(0, Math.round(hit.depth)) + ' m');
+      addRow('坐标', hit.lngLat[0].toFixed(3) + '°E, ' + hit.lngLat[1].toFixed(3) + '°N');
+      if (hit.fault) {
+        addRow('断层带', hit.fault.name + ' (' + hit.fault.kind + ')');
+      }
+    }
+
+    const baseSpec = MapStageGeology.getTemplate('hexi-qilian');
+
+    MapStageGeology.create($('stage'), {
+      model: baseSpec,
+      state: {
+        slice: 0.42,
+        sliceAzimuth: 35,
+        surfaceMode: 'blend',
+        verticalScale: 7.0,
+        showFaults: true,
+        showBoreholes: true,
+        ghostCutHalf: true,
+      },
+    }).then((geo) => {
+      window.geo = geo;
+
+      geo.on('pick', (hit) => {
+        renderPick(hit, '已选中 · ');
+        geo.highlightLayer(hit && hit.kind === 'stratum' ? hit.layer : null);
+      });
+      geo.on('hover', (hit) => {
+        if (hit) renderPick(hit, '');
+      });
+
+      $('slice').oninput = () => {
+        const v = Number($('slice').value);
+        $('sliceOut').textContent = Math.round(v * 100) + '%';
+        geo.setSlice(v);
+      };
+      $('az').oninput = () => {
+        const v = Number($('az').value);
+        $('azOut').textContent = v + '°';
+        geo.setSlice(Number($('slice').value), { azimuth: v });
+      };
+      $('toggleCsv').onclick = () => $('drawer').classList.toggle('open');
+      $('applyCsv').onclick = () => {
+        try {
+          const boreholes = MapStageGeology.parseBoreholes($('csv').value);
+          const next = JSON.parse(JSON.stringify(baseSpec));
+          next.sources = Object.assign({}, next.sources, { boreholes });
+          geo.setModel(next);
+          $('csvStatus').textContent = '已导入 ' + boreholes.length + ' 口钻孔并重算 IDW 残差场';
+        } catch (err) {
+          $('csvStatus').textContent = '解析失败：' + err.message;
+        }
+      };
+    });
+  </script>
+</body>
+</html>

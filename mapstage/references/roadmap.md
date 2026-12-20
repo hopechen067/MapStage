@@ -79,6 +79,15 @@
 - [x] **Phase 3（构建/安装/脚本/示例收口）**：收紧 `site/build.mjs` 与 `install-skill.mjs` 产物清单；加固全部 `runtime/verify-*.mjs` 浏览器清理与 `mapstage-studio-v1` 键；抽出 `tuner/scripts/lib/geo.mjs` 并修复 `zangnan` 首次重建崩溃；修复示例 `fitCamera` / XSS / 7 级地名 CSS
 - [x] **Phase 4（Schema 与文档同步）**：`map-preset.schema.json` 用 `$defs` 去重、`story.schema.json` 与代码对齐；同步 `SKILL.md` / `references/*.md` / `AGENTS.md` / `README*` / `DATA-PROVENANCE.md` 并为 `verify.mjs` 加上 Markdown 相对链接完整性校验
 
+### Geology · 三维地质建模（v1，已完成）
+
+文档见 [geology.md](geology.md)。保持零打包器、零 npm 运行时依赖、无 Three.js，同时支持视频确定性渲染与交互网页探索：
+
+- [x] **M1 核心数学引擎与 Schema**：`schemas/geology.schema.json` + `tuner/assets/mapstage-geology.js`（隐式 3D 地质场、褶皱/逆正走滑断层/侵入体/不整合/盆地、钻孔 IDW 残差场、GeoJSON 断层解析、Sutherland-Hodgman 剖切、网格构建、射线拾取与四套中国构造模板）
+- [x] **M2 原生 WebGL2 Custom Layer**：`tuner/assets/mapstage-geology-gl.js`（GLSL ES 3.00 隐式地质着色器、8 种古卷程序岩性纹样、RGBA8 钻孔残差纹理、顶盖深度遮罩、Float64 局部原点平移与完整 GL 资源释放）
+- [x] **M3 叙事与交互集成**：`story.geology` 时间轴关键帧与 `MapStage.mount` 懒加载、`site/host.html` 外部地质模型指纹、4 个独立示例（`geology-block` / `geology-slice` / `geology-explode` / `geology-interactive`）
+- [x] **M4 Studio 面板与文档**：`tuner/assets/tuner-geology.js`（Studio「地质」面板：模板切换、拆出轮廓复用、地层/构造事件编辑、钻孔/GeoJSON 导入、导出 `geology.json` 与 `story.geology`）+ 单测纳入 `verify.mjs`
+
 ## 下一步
 
 顺序：P1 验收 → P3 → Play 演进。每项一个分支一个 PR；CI 只在本地跑（见 `AGENTS.md`）。

@@ -38,6 +38,7 @@
   let isolateCtl = null;
   let mapCtl = null;
   let vectorCtl = null;
+  let geologyCtl = null;
   let SHOW_SCENES = [];
   let riseTimer = 0;
 
@@ -776,13 +777,26 @@
         persist: persist,
         toast: toast,
         clearRiseTimer: clearRiseTimer,
+        onReady: function () { if (geologyCtl) geologyCtl.onMapReady(); },
+        onIdle: function () { if (geologyCtl) geologyCtl.onMapIdle(); },
       });
+    }
+
+    if (window.AntiqueTunerGeology) {
+      geologyCtl = window.AntiqueTunerGeology.create({
+        params: function () { return params; },
+        map: function () { return mapCtl ? mapCtl.getMap() : null; },
+        isReady: function () { return !!(mapCtl && mapCtl.isReady()); },
+        toast: toast,
+      });
+      window.__tunerGeology = geologyCtl;
     }
 
     bindControls();
     bindButtons();
     bindShowcase();
     if (isolateCtl) isolateCtl.bindControls();
+    if (geologyCtl) geologyCtl.bindControls();
 
     if (window.AntiqueTunerVector) {
       vectorCtl = window.AntiqueTunerVector.mount({

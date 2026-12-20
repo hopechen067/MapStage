@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>叙事时间轴动态剖切 · MapStage 示例</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #c8c2b4; font: 13px/1.4 system-ui, sans-serif; color: #241b14; }
+    #stage { position: absolute; inset: 0; }
+    .ui { position: absolute; top: 12px; left: 12px; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+          max-width: calc(100% - 24px); padding: 8px 10px; background: rgba(251, 248, 241, 0.94);
+          border: 1px solid #d5c7ae; border-radius: 8px; box-shadow: 0 2px 10px rgba(36, 27, 20, 0.12); }
+    .ui button { font: inherit; padding: 5px 10px; border: 1px solid #d5c7ae; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+    .ui input[type=range] { width: 220px; accent-color: #9e2a22; }
+    .ui output { font: 12px ui-monospace, Consolas, monospace; min-width: 52px; }
+    .phase { font-size: 12px; color: #6e5a47; padding-left: 4px; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div class="ui">
+    <button id="play" type="button">播放</button>
+    <input id="t" type="range" min="0" step="0.04" value="0" aria-label="时间">
+    <output id="read">0.0 s</output>
+    <span class="phase" id="phase">完整地貌</span>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script src="../studio/assets/vector-paint.js"></script>
+  <script src="../studio/assets/map-fx.js"></script>
+  <script src="../studio/assets/mapstage-look.js"></script>
+  <script src="../studio/assets/mapstage-story.js"></script>
+  <script src="../studio/assets/mapstage-geology.js"></script>
+  <script src="../studio/assets/mapstage-geology-gl.js"></script>
+  <script>
+    // story.geology 关键帧由同一个 t 确定性驱动：正序、倒序、seek(t) 逐帧完全一致
+    const story = {
+      version: 1,
+      id: 'geology-slice',
+      duration: 12,
+      fps: 30,
+      sites: [
+        { id: 'wuwei', name: '武威', lngLat: [102.64, 37.93], tier: 'large' },
+        { id: 'zhangye', name: '张掖', lngLat: [100.45, 38.93], tier: 'large' },
+        { id: 'jiuquan', name: '酒泉', lngLat: [98.49, 39.73], tier: 'large' },
+      ],
+      beats: [
+        { t: 0, active: ['zhangye'] },
+        { t: 4, active: ['wuwei', 'zhangye'] },
+        { t: 8.5, active: ['jiuquan'] },
+      ],
+      shots: [
+        { t: 0, center: [100.3, 38.6], zoom: 6.1, pitch: 52, bearing: 18, push: 0.25, tilt: 6 },
+        { t: 6, center: [100.2, 38.7], zoom: 6.45, pitch: 60, bearing: 42, move: 3.0, push: 0.15 },
+        { t: 10.5, center: [100.25, 38.65], zoom: 6.2, pitch: 58, bearing: 26, move: 2.5 },
+      ],
+      cards: [
+        { t0: 0.4, t1: 3.6, kind: 'place', text: '祁连山北缘逆冲带', sub: '青藏高原东北缘挤压缩短' },
+        { t0: 4.0, t1: 7.8, kind: 'stamp', text: '剖开前陆盆地 · 显露逆冲断层与褶皱' },
+        { t0: 8.2, t1: 11.6, kind: 'place', text: '掀盖透视与分层展开', sub: '古生界基底之上叠覆红层与黄土' },
+      ],
+      geology: {
+        template: 'hexi-qilian',
+        initial: {
+          slice: 0,
+          sliceAzimuth: 35,
+          lidLift: 0,
+          lidOpacity: 0.92,
+          explode: 0,
+          verticalScale: 7.0,
+          surfaceMode: 'blend',
+          showFaults: true,
+          showBoreholes: true,
+          ghostCutHalf: true,
+        },
+        keyframes: [
+          { t: 0, slice: 0, lidLift: 0, explode: 0, surfaceMode: 'blend' },
+          { t: 1.5, slice: 0.08, lidLift: 0, explode: 0, ease: 'smooth' },
+          { t: 5.5, slice: 0.54, lidLift: 0, explode: 0, ease: 'smooth' },
+          { t: 8.0, slice: 0.56, lidLift: 2400, lidOpacity: 0.72, explode: 0, ease: 'smooth' },
+          { t: 10.8, slice: 0.56, lidLift: 2600, lidOpacity: 0.65, explode: 0.34, ease: 'smooth' },
+          { t: 12.0, slice: 0.56, lidLift: 2600, lidOpacity: 0.65, explode: 0.34 },
+        ],
+      },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const phaseLabel = (t) => {
+      if (t < 1.5) return '完整地貌';
+      if (t < 5.5) return '沿北东向推进剖切面';
+      if (t < 8.0) return '掀开顶盖透视深部断层';
+      return '分层爆裂展开岩层序';
+    };
+
+    MapStage.mount($('stage'), { story }).then((stage) => {
+      window.stage = stage;
+      $('t').max = stage.duration;
+
+      const show = (t) => {
+        stage.render(t);
+        $('t').value = t;
+        $('read').textContent = t.toFixed(1) + ' s';
+        $('phase').textContent = phaseLabel(t);
+      };
+      $('t').oninput = () => show(Number($('t').value));
+
+      let raf = null;
+      $('play').onclick = () => {
+        if (raf) { cancelAnimationFrame(raf); raf = null; $('play').textContent = '播放'; return; }
+        const t0 = performance.now() - Number($('t').value) * 1000;
+        const tick = (now) => {
+          const t = ((now - t0) / 1000) % stage.duration;
+          show(t);
+          raf = requestAnimationFrame(tick);
+        };
+        $('play').textContent = '暂停';
+        raf = requestAnimationFrame(tick);
+      };
+      show(5.0);
+    });
+  </script>
+</body>
+</html>

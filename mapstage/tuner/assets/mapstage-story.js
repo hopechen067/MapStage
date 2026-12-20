@@ -558,6 +558,34 @@
     }
     if (comp && comp.tenDash !== undefined && typeof comp.tenDash !== 'boolean') errs.push('compliance.tenDash：必须是 true / false');
 
+    // geology（可选三维地质块）
+    var geo = story.geology;
+    if (geo !== undefined && geo !== null) {
+      if (typeof geo !== 'object' || Array.isArray(geo)) {
+        errs.push('geology：必须是对象');
+      } else {
+        if (!geo.model && !geo.template) errs.push('geology：需要提供 model（路径或模型对象）或 template');
+        if (geo.model && typeof geo.model === 'object') {
+          var GeoApi = root && root.MapStageGeology;
+          if (!GeoApi && typeof module === 'object' && module.exports && typeof require === 'function') {
+            try { GeoApi = require('./mapstage-geology.js'); } catch (e) { GeoApi = null; }
+          }
+          if (GeoApi && typeof GeoApi.lintGeology === 'function') {
+            GeoApi.lintGeology(geo.model).forEach(function (m) { errs.push('geology.model：' + m); });
+          }
+        }
+        if (geo.keyframes !== undefined) {
+          if (!Array.isArray(geo.keyframes)) errs.push('geology.keyframes：必须是数组');
+          else geo.keyframes.forEach(function (kf, i) {
+            if (!kf || !isNum(kf.t) || kf.t < 0 || kf.t > dur) errs.push('geology.keyframes[' + i + ']：t 必须在 0..duration');
+            if (i > 0 && isNum(kf.t) && isNum(geo.keyframes[i - 1].t) && kf.t < geo.keyframes[i - 1].t) {
+              errs.push('geology.keyframes[' + i + ']：t 必须按升序排列');
+            }
+          });
+        }
+      }
+    }
+
     // look
     var look = story.look;
     if (look != null && (typeof look !== 'object' || Array.isArray(look))) errs.push('look 必须是对象');
@@ -1151,10 +1179,33 @@
     opts = opts || {};
     var base = opts.assetBase || SCRIPT_DIR || (typeof location !== 'undefined' ? location.href : 'http://localhost/');
     var needLook = wantsBasemap(opts.preset, opts.story);
+    var needGeo = !!(opts.story && opts.story.geology);
     var nightCredit = '';
+    var resolvedGeoModel = null;
     return Promise.resolve().then(function () {
       if (!needLook || lookApi()) return;
       return loadScript(new URL('assets/mapstage-look.js', base).href);
+    }).then(function () {
+      if (!needGeo) return;
+      var chain = Promise.resolve();
+      if (!root.MapStageGeology) chain = chain.then(function () { return loadScript(new URL('assets/mapstage-geology.js', base).href); });
+      if (!root.MapStageGeologyGL) chain = chain.then(function () { return loadScript(new URL('assets/mapstage-geology-gl.js', base).href); });
+      return chain;
+    }).then(function () {
+      if (!needGeo) return;
+      var g = opts.story.geology;
+      if (g.model && typeof g.model === 'object') {
+        resolvedGeoModel = g.model;
+      } else if (typeof g.model === 'string') {
+        var modelUrl = new URL(g.model, opts.storyUrl || (typeof location !== 'undefined' ? location.href : base)).href;
+        return fetch(modelUrl).then(function (r) {
+          if (!r.ok) throw new Error('加载地质模型失败 HTTP ' + r.status + ': ' + modelUrl);
+          return r.json();
+        }).then(function (data) { resolvedGeoModel = data; });
+      } else if (g.template && root.MapStageGeology) {
+        resolvedGeoModel = root.MapStageGeology.getTemplate(g.template);
+        if (!resolvedGeoModel) throw new Error('未知地质模板：' + g.template);
+      }
     }).then(function () {
       if (!needLook) return null;
       validateStory(opts.story);
@@ -1275,11 +1326,19 @@
               .map(function (r) { return mountRoute(map, r, sitesById, story.duration); });
             var labels = sites.map(function (s) { return mountLabel(map, s); });
             var cards = (story.cards || []).map(function (c) { return mountCard(cardLayer, c); });
+            var geoCtrl = null;
+            if (resolvedGeoModel && root.MapStageGeology && root.MapStageGeologyGL) {
+              geoCtrl = root.MapStageGeologyGL.attach(map, resolvedGeoModel, {
+                timeline: story.geology,
+                state: root.MapStageGeology.geologyAt(story.geology, 0, root.MapStageGeology.compileModel(resolvedGeoModel)),
+              });
+            }
 
             function render(t) {
               t = Math.max(0, Math.min(story.duration, t));
               if (shots.length) map.jumpTo(Fx.cameraToOpts(cameraAt(shots, t, story.duration)));
               if (tenDash) setTenDashVisible(map, inFull(story, t));
+              if (geoCtrl) geoCtrl.renderAt(t);
               routes.forEach(function (r) { r.render(t); });
               var st = labelStates(story, t);
               labels.forEach(function (l) { l.el.setAttribute('data-state', st[l.id]); });
@@ -1359,6 +1418,7 @@
               popts = popts || {};
               var cams = sampleTimes(popts.step || 0.5).map(function (t) { return cameraAt(shots, t, story.duration); });
               return Fx.precacheViewports(map, cams, { restore: false, timeoutMs: popts.timeoutMs }).then(function () {
+                if (geoCtrl) geoCtrl.refreshTopo();
                 return seek(0);
               }).then(function () { return { count: cams.length }; });
             }
@@ -1382,6 +1442,7 @@
               story: story,
               look: lookCfg,
               shots: shots,
+              geology: geoCtrl,
               // 地名元素 { id: el }：交互页（Play）直接切 data-state，不经过 render(t)
               labels: labels.reduce(function (m, l) { m[l.id] = l.el; return m; }, {}),
               seek: seek,
@@ -1389,6 +1450,7 @@
               precache: precache,
               check: check,
               destroy: function () {
+                if (geoCtrl) { geoCtrl.destroy(); geoCtrl = null; }
                 if (exposed && root.__mapstageSeek === seek) {
                   delete root.__mapstageSeek;
                   delete root.__mapstageDuration;

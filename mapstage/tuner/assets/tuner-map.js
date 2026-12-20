@@ -867,6 +867,7 @@
         updatePaintSummary();
         updateCitiesVisibility();
         ctx.updatePresetStatus();
+        if (typeof ctx.onReady === 'function') ctx.onReady(map);
         if (F) {
           F.waitIdle(map, { timeoutMs: 15000 }).then(function () {
             if (hanCityLayer && typeof hanCityLayer.repositionToTerrain === 'function') {
@@ -875,6 +876,7 @@
             map.triggerRepaint();
             updateFxStatus();
             if (params().ui.showRegionIsolate && iso) iso.applyIsland({ forceWalls: true });
+            if (typeof ctx.onIdle === 'function') ctx.onIdle(map);
           });
         }
       }

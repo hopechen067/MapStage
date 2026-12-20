@@ -19,7 +19,7 @@ python -m http.server 8765        # http://127.0.0.1:8765/
 
 Do **not** open `index.html` via `file://` — preset fetch and `assets/sample-sites.json` require HTTP.
 
-Layout: top bar (site nav, **地图 | 地球** projection toggle, light/dark theme toggle, **导出**), scene pills over the map, and a right-hand panel with five tabs (**图层**, **风格**, **镜头**, **拆出**, **预设**). Design tokens live in `assets/tokens.css` (shared with `site/assets/site.css`, theme persisted in `mapstage-site-theme`). Studio parameters persist in `localStorage` under `mapstage-studio-v1` (automatically migrating legacy `china-antique-maplibre-tuner-v1`).
+Layout: top bar (site nav, **地图 | 地球** projection toggle, light/dark theme toggle, **导出**), scene pills over the map, and a right-hand panel with six tabs (**图层**, **风格**, **镜头**, **拆出**, **地质**, **预设**). Design tokens live in `assets/tokens.css` (shared with `site/assets/site.css`, theme persisted in `mapstage-site-theme`). Studio parameters persist in `localStorage` under `mapstage-studio-v1` (automatically migrating legacy `china-antique-maplibre-tuner-v1`).
 
 ## Architecture (modular assets)
 
@@ -30,9 +30,11 @@ No bundler and no npm runtime dependencies (MapLibre GL JS 5.6.0):
 | `assets/tokens.css`, `assets/tuner.css` | Shared light/dark design tokens + Studio styles |
 | `assets/tuner-util.js`, `assets/tuner-params.js` | Stateless helpers, v3 `DEFAULT_PARAMS`, `mergeParams`, `exportParams`, storage migration |
 | `assets/mapstage-look.js` | Pure basemap styles, skins, night-lights, contrast helpers (shared with `mapstage-story.js`) |
+| `assets/mapstage-geology.js`, `assets/mapstage-geology-gl.js` | 3D implicit geological modeling engine & native WebGL2 Custom Layer (`window.MapStageGeology` / `MapStageGeologyGL`) |
 | `assets/tuner-isolate.js` | Region isolate & terrain-island controller (`window.AntiqueTunerIsolate`) |
 | `assets/tuner-map.js` | MapLibre lifecycle, tile config, style builder, camera/globe, cities, `terrainRise` (`window.AntiqueTunerMap`) |
 | `assets/tuner-vector.js` | Studio vector color / elevation / skin / basemap panel UI (`window.AntiqueTunerVector`) |
+| `assets/tuner-geology.js` | Studio 3D geological modeling panel controller (`window.AntiqueTunerGeology`) |
 | `assets/tuner-app.js` | Top-level Studio coordinator (controls, scenes, preset import/export/reset) |
 | `assets/tuner-shell.js`, `assets/site-nav.js` | Chrome nav, light/dark switch, panel tabs, canvas resize |
 
@@ -53,7 +55,7 @@ cd mapstage/tuner
 node verify.mjs
 ```
 
-Runs all 25 unit test suites (engine, Studio modules, data scripts, runtime CLI, site/build/install-skill), schema/JSON checks, `geojson.cn` license gate, markdown relative-link guard, and UTF-8 / JS syntax checks. Ends with `verify ok`.
+Runs all 26 unit test suites (engine, Studio modules, data scripts, runtime CLI, site/build/install-skill), schema/JSON checks, `geojson.cn` license gate, markdown relative-link guard, and UTF-8 / JS syntax checks. Ends with `verify ok`.
 
 ## Defaults & data
 

@@ -646,6 +646,97 @@ button.tgl:disabled { opacity: 0.45; cursor: not-allowed; }
   color: var(--seal-ink);
 }
 
+/* 地质建模面板 */
+.geo-pick-readout {
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--rule);
+  background: var(--paper-2);
+  font: 12px/1.45 var(--mono);
+  color: var(--ink-2);
+}
+.geo-range-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.geo-range-row + .geo-range-row { margin-top: 8px; }
+.geo-stratum-row {
+  display: grid;
+  grid-template-columns: 16px 24px 1fr 68px 54px auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--rule);
+}
+.geo-stratum-row.hi { background: color-mix(in srgb, var(--seal) 12%, transparent); border-radius: 4px; }
+.geo-stratum-row input[type="color"] {
+  width: 24px;
+  height: 22px;
+  padding: 1px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--card);
+}
+.geo-in-name, .geo-in-litho, .geo-in-thick {
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 11px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.geo-in-thick { font-family: var(--mono); text-align: right; }
+.geo-event-row {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.geo-event-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.geo-ev-badge {
+  font: 10px/1 var(--mono);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  color: var(--ink-2);
+  flex: none;
+}
+.geo-ev-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.geo-event-slider {
+  display: grid;
+  grid-template-columns: 58px 1fr 48px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.geo-import-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 86px;
+  padding: 6px 8px;
+  font: 11px/1.4 var(--mono);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  resize: vertical;
+}
+.geo-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
 #toast {
   position: fixed;
   bottom: 24px;

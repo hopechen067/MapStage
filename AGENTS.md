@@ -9,7 +9,7 @@
 静态 HTML/JS。CDN：`maplibre-gl@5.6.0`（无 Three.js）。共用 CSS `:root` 变量在 `mapstage/tuner/assets/tokens.css`（官网 `site.css` 与调参台 `tuner.css` 同源导入）。三块工作面：
 
 - `mapstage/site/`：官网（首页 / 文档壳 / 示例 / 渲染宿主 `host.html`），部署为 Pages 根。文档内容不写在 site 里，直接渲染 `references/*.md`。
-- `mapstage/tuner/`：调参台 Studio（模块化拆分为 `tuner-app.js` / `tuner-isolate.js` / `tuner-map.js` / `tuner-vector.js` / `mapstage-look.js` / `tuner-params.js` / `tuner-util.js` / `tuner-shell.js`）与核心运行时资产，部署在 `/studio/`。Studio 页面只调参，不做渲染宿主。
+- `mapstage/tuner/`：调参台 Studio（模块化拆分为 `tuner-app.js` / `tuner-isolate.js` / `tuner-map.js` / `tuner-vector.js` / `tuner-geology.js` / `mapstage-look.js` / `mapstage-geology*.js` / `tuner-params.js` / `tuner-util.js` / `tuner-shell.js`）与核心运行时资产，部署在 `/studio/`。Studio 页面只调参，不做渲染宿主。
 - `mapstage/references/` + `SKILL.md`：skill 规范，agent 和官网读同一份。
 
 **没有** Next/Vite/Tailwind，**没有**应用级 `package.json` 构建步骤。引入打包器或第一个 npm 运行时依赖是重大决策，必须单独论证。
@@ -22,7 +22,7 @@
 
 不是 vitest/jest，全是纯 `node:assert` 脚本。以下命令在 `mapstage/tuner/` 下运行：
 
-- **静态总校验**：`node verify.mjs` —— 检查必需文件与站内示例/文档源齐全、校验 `vendor/maplibre-gl.js` 地形裁剪契约、`geojson.cn` 许可闸门、JSON 与 `presets/antique-default.json` v3 Schema 契约、`SKILL.md` / `references/*.md` 相对链接完整性、文本干净 UTF-8 与 JS/内联脚本语法，并运行全部 25 套 Node 单测（覆盖引擎 `mapstage-{story,look,play,board,hosts}` / `vector-paint` / `map-fx` / `han-city-3d` / `region-isolate*` / `terrain-island` / `isolate-skirt-seam`、Studio `tuner-{modules,vector}`、脚本 `patch-maplibre-terrain-clip` / `scripts/lib/geo`、运行时 `qa` / `shoot` / `render` / `runtime-lib`、官网 `md` / `site` / `serve` / `build` 与 `install-skill`）。改完代码至少跑这个，末尾应为 `verify ok`。
+- **静态总校验**：`node verify.mjs` —— 检查必需文件与站内示例/文档源齐全、校验 `vendor/maplibre-gl.js` 地形裁剪契约、`geojson.cn` 许可闸门、JSON 与 `presets/antique-default.json` v3 Schema 契约、`SKILL.md` / `references/*.md` 相对链接完整性、文本干净 UTF-8 与 JS/内联脚本语法，并运行全部 26 套 Node 单测（覆盖引擎 `mapstage-{story,look,play,board,hosts,geology}` / `vector-paint` / `map-fx` / `han-city-3d` / `region-isolate*` / `terrain-island` / `isolate-skirt-seam`、Studio `tuner-{modules,vector}`、脚本 `patch-maplibre-terrain-clip` / `scripts/lib/geo`、运行时 `qa` / `shoot` / `render` / `runtime-lib`、官网 `md` / `site` / `serve` / `build` 与 `install-skill`）。改完代码至少跑这个，末尾应为 `verify ok`。
 - **单个单测**：可按路径单独跑，例如 `node assets/<name>.test.mjs`、`node scripts/lib/geo.test.mjs`、`node ../runtime/qa.test.mjs`、`node ../site/build.test.mjs`。
 - **浏览器实测**：先起服，再 `node ../runtime/verify-*.mjs http://127.0.0.1:<port>`（默认端口：调参台脚本 `8765`，宿主/官网脚本 `8770`）。Playwright 由 `runtime/lib/pw.mjs` 自动从仓库根 `.preview-tools/node_modules` 找；截图统一输出到仓库根 `out/`（已 gitignore）。跑之前先看 `runtime/` 里实际有哪些脚本。官网冒烟 + 示例缩略图：起 `site/serve.mjs` 后 `node ../runtime/site-thumbs.mjs http://127.0.0.1:8770`。
   - 调参台类脚本指向 `mapstage/tuner/` 根（`http://127.0.0.1:8765`）；宿主类（`verify-qa` / `verify-render` / `verify-shoot` / `verify-story-hexi` / `verify-story-night`）指向 `site/serve.mjs` 根（`http://127.0.0.1:8770`）。用 `site/serve.mjs` 的 `/studio` 跑调参台脚本会有假失败。

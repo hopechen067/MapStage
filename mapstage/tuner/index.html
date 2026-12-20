@@ -87,6 +87,7 @@
           <a href="#sec-look" role="tab">风格</a>
           <a href="#sec-camera" role="tab">镜头</a>
           <a href="#sec-isolate" role="tab">拆出</a>
+          <a href="#sec-geology" role="tab">地质</a>
           <a href="#sec-preset" role="tab">预设</a>
         </nav>
 
@@ -388,6 +389,108 @@
             </div>
           </section>
 
+          <!-- 地质建模 -->
+          <section class="sec" id="sec-geology">
+            <div class="toggle-list">
+              <div class="toggle-row"><span>启用三维地质块</span><button type="button" class="tgl" id="btn-geo-enable" aria-label="启用三维地质块"></button></div>
+            </div>
+            <div class="geo-pick-readout" id="geo-pick-readout">开启三维地质块后，点击侧壁或剖切面可查询岩性、年代与埋深。</div>
+            <div class="field-label">构造模板与范围</div>
+            <div class="btn-row isolate-pick">
+              <select class="btn-select" id="geo-template" aria-label="构造模板"></select>
+              <button type="button" class="btn" id="btn-geo-fit" title="飞到地质块最佳视角">定位</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn" id="btn-geo-use-isolate" title="用「拆出」当前选中的省/市轮廓替换地质块范围">套用「拆出」区域轮廓</button>
+            </div>
+
+            <details class="group" open>
+              <summary>剖切与外观 <small>Slice · Lid · Explode</small></summary>
+              <div class="group-body">
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-surface-mode">顶面模式</label></div>
+                  <select class="btn-select" id="geo-surface-mode" aria-label="顶面模式">
+                    <option value="blend">地图 + 岩性融合</option>
+                    <option value="map">真实地图透出</option>
+                    <option value="lithology">纯岩性露头</option>
+                  </select>
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-slice">剖切进度</label><span class="val" id="geo-slice-val">28%</span></div>
+                  <input type="range" id="geo-slice" min="0" max="0.95" step="0.01" value="0.28" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-azimuth">剖切方位角</label><span class="val" id="geo-azimuth-val">35°</span></div>
+                  <input type="range" id="geo-azimuth" min="0" max="360" step="5" value="35" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-lid-lift">掀盖高度</label><span class="val" id="geo-lid-lift-val">0m</span></div>
+                  <input type="range" id="geo-lid-lift" min="0" max="6000" step="100" value="0" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-lid-opacity">顶盖不透明度</label><span class="val" id="geo-lid-opacity-val">92%</span></div>
+                  <input type="range" id="geo-lid-opacity" min="0" max="1" step="0.02" value="0.92" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-explode">分层爆裂间距</label><span class="val" id="geo-explode-val">0%</span></div>
+                  <input type="range" id="geo-explode" min="0" max="1" step="0.02" value="0" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-vscale">垂向夸张</label><span class="val" id="geo-vscale-val">7.0x</span></div>
+                  <input type="range" id="geo-vscale" min="1" max="12" step="0.5" value="7.0" />
+                </div>
+                <div class="toggle-list" style="margin-top:8px">
+                  <div class="toggle-row"><span>显示断层面</span><button type="button" class="tgl active" id="geo-faults" aria-label="显示断层面"></button></div>
+                  <div class="toggle-row"><span>显示钻孔柱</span><button type="button" class="tgl active" id="geo-boreholes" aria-label="显示钻孔柱"></button></div>
+                  <div class="toggle-row"><span>保留切去半侧线框</span><button type="button" class="tgl active" id="geo-ghost" aria-label="保留切去半侧线框"></button></div>
+                </div>
+              </div>
+            </details>
+
+            <details class="group">
+              <summary>地层序 <small>Strata</small></summary>
+              <div class="group-body">
+                <div id="geo-strata-list"></div>
+                <div class="btn-row" style="margin-top:8px">
+                  <button type="button" class="btn mini" id="btn-geo-add-stratum">+ 新增地层</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="group">
+              <summary>构造事件 <small>Fold · Fault · Intrusion</small></summary>
+              <div class="group-body">
+                <div id="geo-events-list"></div>
+                <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
+                  <button type="button" class="btn mini" data-geo-add-ev="fold">+ 褶皱</button>
+                  <button type="button" class="btn mini" data-geo-add-ev="fault">+ 逆断层</button>
+                  <button type="button" class="btn mini" data-geo-add-ev="intrusion">+ 侵入体</button>
+                  <button type="button" class="btn mini" data-geo-add-ev="basin">+ 盆地</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="group">
+              <summary>实测数据 <small>钻孔 CSV · GeoJSON</small></summary>
+              <div class="group-body">
+                <textarea class="geo-import-text" id="geo-import-text" spellcheck="false" placeholder="粘贴钻孔 CSV (id,lng,lat,collarElevation,layerId,topDepth,bottomDepth) 或地表断层 FeatureCollection GeoJSON"></textarea>
+                <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+                  <button type="button" class="btn mini" id="btn-geo-import-bh">导入钻孔</button>
+                  <button type="button" class="btn mini" id="btn-geo-import-gj">导入 GeoJSON</button>
+                  <button type="button" class="btn mini danger" id="btn-geo-clear-src">清空钻孔</button>
+                </div>
+              </div>
+            </details>
+
+            <div class="field-label">导出 geology.json / 叙事片段</div>
+            <div class="geo-actions">
+              <button type="button" class="btn" id="btn-geo-copy">复制 geology.json</button>
+              <button type="button" class="btn" id="btn-geo-download">下载 geology.json</button>
+              <button type="button" class="btn" id="btn-geo-copy-story">复制 story.geology</button>
+              <button type="button" class="btn" id="btn-geo-paste">粘贴 geology.json</button>
+            </div>
+          </section>
+
           <!-- 预设 / 导出 -->
           <section class="sec" id="sec-preset">
             <div id="panel-actions">
@@ -432,6 +535,9 @@
   <script src="assets/tuner-isolate.js"></script>
   <script src="assets/tuner-map.js"></script>
   <script src="assets/tuner-vector.js?v=20261024-baked"></script>
+  <script src="assets/mapstage-geology.js"></script>
+  <script src="assets/mapstage-geology-gl.js"></script>
+  <script src="assets/tuner-geology.js"></script>
   <script src="assets/tuner-app.js?v=20261024-baked"></script>
   <script src="assets/tuner-shell.js?v=20261020-studio"></script>
 </body>

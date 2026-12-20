@@ -82,6 +82,7 @@ for (const id of [
   'lighting-grid', 'theme-grid', 'skin-list', 'btn-relief', 'btn-contour', 'btn-landcover', 'btn-vector-reset', 'btn-copy', 'btn-download', 'btn-paste', 'btn-reset',
   'sw-sat', 'btn-water', 'btn-roads', 'btn-cities', 'btn-isolate',
   'isolate-region', 'isolate-region-btns', 'isolate-city-btns', 'btn-china', 'btn-terrain-rise',
+  'btn-geo-enable', 'geo-template', 'geo-slice', 'btn-geo-copy', 'btn-geo-copy-story',
   'st-preset', 'paint-summary', 'css-summary', 'attribution-note',
 ]) {
   assert.ok(new RegExp('id="' + id + '"').test(html), 'index.html missing #' + id);
@@ -97,7 +98,7 @@ assert.match(html, /class="chip"/);
 assert.match(source, /function setPanelOpen/);
 
 const tabTargets = [...html.matchAll(/<a href="#(sec-[a-z]+)"/g)].map((m) => m[1]);
-assert.deepEqual(tabTargets, ['sec-layers', 'sec-look', 'sec-camera', 'sec-isolate', 'sec-preset']);
+assert.deepEqual(tabTargets, ['sec-layers', 'sec-look', 'sec-camera', 'sec-isolate', 'sec-geology', 'sec-preset']);
 for (const t of tabTargets) assert.ok(html.includes('id="' + t + '"'), 'panel tab points at missing #' + t);
 
 assert.ok(Array.isArray(scenes.scenes) && scenes.scenes.length >= 6, 'scenes.json must list scene items');
@@ -194,7 +195,7 @@ try {
   }));
   let pv = await panes();
   assert.deepEqual(pv.visible, ['sec-layers'], 'default shows only the layers section');
-  for (const t of ['look', 'camera', 'isolate', 'preset', 'layers']) {
+  for (const t of ['look', 'camera', 'isolate', 'geology', 'preset', 'layers']) {
     await page.click(`#panel-tabs a[href="#sec-${t}"]`);
     await page.waitForTimeout(150);
     pv = await panes();

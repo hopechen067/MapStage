@@ -47,7 +47,14 @@
         presetText = await presetRes.text();
         preset = JSON.parse(presetText);
       }
-      var stage = await MapStage.mount(document.getElementById('stage'), { preset: preset, story: story, preserve: true });
+      var geologyText = '';
+      if (story.geology && typeof story.geology.model === 'string') {
+        var geoUrl = new URL(story.geology.model, storyUrl);
+        var geoRes = await fetch(geoUrl);
+        if (!geoRes.ok) throw new Error('Failed to load geology (' + geoRes.status + '): ' + geoUrl);
+        geologyText = await geoRes.text();
+      }
+      var stage = await MapStage.mount(document.getElementById('stage'), { preset: preset, story: story, storyUrl: storyUrl.href, preserve: true });
       window.stage = stage;
       // 把 story 里出现过的全部文字预载进 webfont，否则首次出现的字会先用回退字体
       var allText = '';
@@ -67,7 +74,7 @@
         fps: stage.fps,
         width: innerWidth,
         height: innerHeight,
-        hash: MapStage.hosts.fingerprint(storyText + '\n' + presetText),
+        hash: MapStage.hosts.fingerprint(storyText + '\n' + presetText + (geologyText ? '\n' + geologyText : '')),
       };
       window.__mapstageReady = true;
       // 被 iframe 嵌入（Remotion 等）时，用 postMessage 接受 seek
