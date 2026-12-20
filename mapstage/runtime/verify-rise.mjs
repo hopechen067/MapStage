@@ -1,53 +1,50 @@
 /**
  * Click 「地形隆起」 and capture start / mid / end stills.
- *   node runtime/verify-rise.mjs http://127.0.0.1:8766
+ *   node runtime/verify-rise.mjs http://127.0.0.1:8765
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { loadPlaywright } from './lib/pw.mjs';
-import { openTunerPanel } from './lib/tuner-ui.mjs';
+import { GL_ARGS, repoOutDir, withBrowser } from './lib/pw.mjs';
+import { DEFAULT_TUNER_URL, openTunerPanel } from './lib/tuner-ui.mjs';
 
-const outDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'out', 'fx-verify');
+const outDir = repoOutDir('fx-verify');
 mkdirSync(outDir, { recursive: true });
-const base = (process.argv[2] || 'http://127.0.0.1:8766').replace(/\/$/, '');
+const base = (process.argv[2] || DEFAULT_TUNER_URL).replace(/\/$/, '');
 
-const { chromium } = loadPlaywright();
-const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await withBrowser({ headless: true, args: GL_ARGS }, async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 
-function terrain() {
-  return page.evaluate(() => {
-    const map = window.__tunerMap;
-    const t = map && map.getTerrain && map.getTerrain();
-    return {
-      ex: t && t.exaggeration != null ? t.exaggeration : null,
-      pitch: map ? map.getPitch() : null,
-      zoom: map ? map.getZoom() : null,
-      count: map ? map.__antiqueSetTerrainCount : 0,
-    };
-  });
-}
+  function terrain() {
+    return page.evaluate(() => {
+      const map = window.__tunerMap;
+      const t = map && map.getTerrain && map.getTerrain();
+      return {
+        ex: t && t.exaggeration != null ? t.exaggeration : null,
+        pitch: map ? map.getPitch() : null,
+        zoom: map ? map.getZoom() : null,
+        count: map ? map.__antiqueSetTerrainCount : 0,
+      };
+    });
+  }
 
-// Wait until exaggeration is within [lo, hi] and return the snapshot taken at
-// that instant; the rise keeps animating, so re-reading afterwards races it.
-async function waitTerrain(lo, hi) {
-  const h = await page.waitForFunction(([lo, hi]) => {
-    const map = window.__tunerMap;
-    const t = map && map.getTerrain && map.getTerrain();
-    if (!t || t.exaggeration == null || t.exaggeration < lo || t.exaggeration > hi) return false;
-    return {
-      ex: t.exaggeration,
-      pitch: map.getPitch(),
-      zoom: map.getZoom(),
-      count: map.__antiqueSetTerrainCount || 0,
-    };
-  }, [lo, hi], { timeout: 8000 });
-  return h.jsonValue();
-}
+  // Wait until exaggeration is within [lo, hi] and return the snapshot taken at
+  // that instant; the rise keeps animating, so re-reading afterwards races it.
+  async function waitTerrain(lo, hi) {
+    const h = await page.waitForFunction(([lo, hi]) => {
+      const map = window.__tunerMap;
+      const t = map && map.getTerrain && map.getTerrain();
+      if (!t || t.exaggeration == null || t.exaggeration < lo || t.exaggeration > hi) return false;
+      return {
+        ex: t.exaggeration,
+        pitch: map.getPitch(),
+        zoom: map.getZoom(),
+        count: map.__antiqueSetTerrainCount || 0,
+      };
+    }, [lo, hi], { timeout: 8000 });
+    return h.jsonValue();
+  }
 
-try {
   await page.goto(base + '/?rise=' + Date.now(), { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForFunction(() => !!window.__tunerMap, null, { timeout: 60000 });
   await page.evaluate(() =>
@@ -84,6 +81,4 @@ try {
   const report = { start, mid, end };
   writeFileSync(join(outDir, 'rise-report.json'), JSON.stringify(report, null, 2));
   console.log('verify-rise ok', JSON.stringify(report));
-} finally {
-  await browser.close();
-}
+});

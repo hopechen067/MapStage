@@ -9,7 +9,7 @@ MapStage 是给**历史视频**用的叙事地图引擎，同时也是一个 age
 | 层 | 管什么 | 文件 | 规范 |
 |---|---|---|---|
 | **Look** 底图 | 长什么样：皮肤、地形、卫星、水系、拆出 | `preset.json`（v3） | [底图 Look](look.md) |
-| **Story** 叙事 | 讲什么：地点、路线、阵营、地名状态、镜头、字卡 | `story.json`（v1 草案） | [叙事 Story](story-spec.md) · [镜头](camera.md) |
+| **Story** 叙事 | 讲什么：地点、路线、阵营、地名状态、镜头、字卡 | `story.json`（v1） | [叙事 Story](story-spec.md) · [镜头](camera.md) |
 | **Stage** 舞台 | 第几秒画什么：时间契约与渲染宿主 | `window.__mapstageSeek(t)` | [宿主与渲染](hosts.md) |
 
 三层互不越界：换皮肤不动叙事，改口播节奏不动底图，换宿主（HyperFrames / Remotion / Playwright）不动前两层。
@@ -25,8 +25,8 @@ MapStage 是给**历史视频**用的叙事地图引擎，同时也是一个 age
 ## 组成
 
 - **调参台 Studio**：`/studio/`，实时调底图、导出 preset。只调参，不做终版渲染。
-- **运行时**：`tuner/assets/map-fx.js`（地形、预缓存、`jumpTo` + `waitIdle`）、`vector-paint.js`（皮肤与矢量图层）、`region-isolate.js`（拆出）。见 [运行时 API](api.md)。
-- **Story 运行时**：`tuner/assets/mapstage-story.js`（`window.MapStage`），一份 story.json 挂成逐帧可复现的画面；游戏和互动页用 `mapstage-board.js`（`window.MapStageBoard`）。见 [运行时 API](api.md) 和 [示例库](../site/examples/index.html)。
+- **运行时**：`tuner/assets/map-fx.js`（地形、预缓存、`jumpTo` + `waitIdle`）、`vector-paint.js`（皮肤与矢量图层）、`mapstage-look.js`（底图样式、夜光与对比度纯函数）、`region-isolate.js`（拆出）。见 [运行时 API](api.md)。
+- **Story 运行时**：`tuner/assets/mapstage-story.js`（`window.MapStage`，已实现 v1 规范），一份 `story.json` 挂成逐帧可复现的画面；游戏和互动页用 `mapstage-board.js`（`window.MapStageBoard`）。见 [运行时 API](api.md) 和 [示例库](../site/examples/index.html)。
 - **Skill**：`SKILL.md` + 本目录 `references/`。agent 读的和你现在读的是同一份文件。
 
 ## 硬规则一览

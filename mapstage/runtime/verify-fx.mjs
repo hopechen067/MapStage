@@ -1,41 +1,22 @@
 /**
- * Live verify tuner + Hexi cut against the runtime-perf plan.
+ * Live verify Studio against the runtime-perf plan.
  * Requires Playwright (not a repo dep). Example:
  *   set PLAYWRIGHT_BROWSERS_PATH=0
- *   node runtime/verify-fx.mjs http://127.0.0.1:8766
+ *   node runtime/verify-fx.mjs http://127.0.0.1:8765
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { loadPlaywright } from './lib/pw.mjs';
-import { readPageSource } from './lib/tuner-source.mjs';
-import { openTunerPanel } from './lib/tuner-ui.mjs';
+import { GL_ARGS, loadPlaywright, repoOutDir } from './lib/pw.mjs';
+import { DEFAULT_TUNER_URL, openTunerPanel } from './lib/tuner-ui.mjs';
 
-const root = dirname(fileURLToPath(import.meta.url));
-const repo = join(root, '..');
-const outDir = join(repo, '..', 'out', 'fx-verify');
-const base = process.argv[2] || 'http://127.0.0.1:8766';
-
-const hexiSrc = readFileSync(join(repo, 'tuner', 'hexi-map-shot.html'), 'utf8');
-assert.doesNotMatch(hexiSrc, /\beaseTo\b/, 'hexi template must not call easeTo');
-assert.doesNotMatch(hexiSrc, /\bflyTo\b/, 'hexi template must not call flyTo');
-assert.match(hexiSrc, /maplibre-gl@5\.6/, 'hexi must pin MapLibre 5.6.x');
-assert.match(hexiSrc, /precacheViewports/, 'hexi must precache');
-assert.match(hexiSrc, /mode:\s*'record'/, 'hexi must use record mode');
-assert.match(hexiSrc, /tl\.call/, 'hexi camera must be GSAP call + jumpTo, not interpolated to()');
-
-const tunerSrc = readPageSource(join(repo, 'tuner', 'index.html'));
-const applyFn = tunerSrc.slice(
-  tunerSrc.indexOf('function applyMapStyles()'),
-  tunerSrc.indexOf('function updateWaterVisibility()')
-);
-assert.doesNotMatch(applyFn, /setTerrain/, 'applyMapStyles must not call setTerrain');
+const outDir = repoOutDir('fx-verify');
+const base = (process.argv[2] || DEFAULT_TUNER_URL).replace(/\/$/, '');
 
 mkdirSync(outDir, { recursive: true });
 
 const { chromium } = loadPlaywright();
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: GL_ARGS });
 const report = { base, shots: [], checks: [] };
 
 function log(name, extra) {
@@ -168,47 +149,6 @@ try {
     report.shots.push(file);
   }
   log('terrainRise-three-stills', { files: ['03-rise-start.png', '04-rise-mid.png', '05-rise-end.png'] });
-
-  const hexi = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-  await hexi.goto(base.replace(/\/$/, '') + '/hexi-map-shot.html?paused=1', {
-    waitUntil: 'domcontentloaded',
-    timeout: 60000,
-  });
-  await hexi.waitForFunction(
-    () => window.__antiqueMap && /ready/.test((document.getElementById('fx-status') || {}).textContent || ''),
-    null,
-    { timeout: 120000 }
-  );
-  const hexiMeta = await hexi.evaluate(() => {
-    const map = window.__antiqueMap;
-    const style = map.getStyle ? map.getStyle() : { layers: [] };
-    const raster = (style.layers || []).find((l) => l.type === 'raster');
-    return {
-      shots: (window.__hexiShots || []).map((s) => s.title),
-      setTerrain: map.__antiqueSetTerrainCount || 0,
-      status: (document.getElementById('fx-status') || {}).textContent,
-      pixelRatio: map.getPixelRatio ? map.getPixelRatio() : map.pixelRatio,
-      fadeDuration: map._fadeDuration,
-      rasterFade: raster && raster.paint ? raster.paint['raster-fade-duration'] : null,
-    };
-  });
-  assert.equal(hexiMeta.shots.length, 5, 'five Hexi shots');
-  log('hexi-ready', hexiMeta);
-
-  const shots = await hexi.evaluate(() => window.__hexiShots);
-  for (let i = 0; i < shots.length; i++) {
-    const shot = shots[i];
-    await hexi.evaluate((s) => {
-      window.AntiqueMapFx.jumpTo(window.__antiqueMap, s);
-      document.getElementById('shot-title').textContent = s.title;
-    }, shot);
-    await hexi.evaluate(() => window.AntiqueMapFx.waitIdle(window.__antiqueMap, { timeoutMs: 12000, force: true }));
-    await hexi.waitForTimeout(400);
-    const name = '06-hexi-' + String(i).padStart(2, '0') + '-' + shot.title + '.png';
-    await hexi.screenshot({ path: join(outDir, name) });
-    report.shots.push(name);
-    log('hexi-shot', { i: i, title: shot.title, zoom: shot.zoom, pitch: shot.pitch });
-  }
 
   writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 2));
   console.log('verify-fx ok → ' + outDir);

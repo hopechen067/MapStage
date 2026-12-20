@@ -7,10 +7,11 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from './lib/pw.mjs';
+import { chromium, GL_ARGS } from './lib/pw.mjs';
+import { DEFAULT_SITE_URL } from './lib/tuner-ui.mjs';
 import { frameFile, shoot } from './shoot.mjs';
 
-const base = (process.argv[2] || 'http://127.0.0.1:8770').replace(/\/$/, '');
+const base = (process.argv[2] || DEFAULT_SITE_URL).replace(/\/$/, '');
 const root = mkdtempSync(join(tmpdir(), 'ms-shoot-'));
 const common = { base, mode: 'preview', fps: 1, swiftshader: true };
 const bytes = (dir, name) => readFileSync(join(dir, name));
@@ -53,7 +54,7 @@ try {
   assert.ok(existsSync(join(B, frameFile('map', 1, 'jpg'))));
   const hudPath = join(B, frameFile('hud', 1, 'png'));
   assert.ok(existsSync(hudPath));
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args: GL_ARGS });
   try {
     const page = await browser.newPage();
     const probe = await page.evaluate(async (b64) => {

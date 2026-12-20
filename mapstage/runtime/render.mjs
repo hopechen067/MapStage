@@ -25,9 +25,13 @@ import { shoot } from './shoot.mjs';
 
 const ENCODE = { preview: { crf: 23, preset: 'veryfast' }, final: { crf: 18, preset: 'slow' } };
 
-function readState(out) {
+export function readState(out) {
   const f = join(out, 'state.json');
   return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
+}
+export function status(o) {
+  if (!o || !o.out) throw new Error('缺少 --out <dir>');
+  return readState(resolve(o.out));
 }
 function writeState(out, state) {
   writeFileSync(join(out, 'state.json'), JSON.stringify(state, null, 2) + '\n', 'utf8');
@@ -124,23 +128,41 @@ export async function final(o) {
   return { state: st, report, res };
 }
 
-function parse(argv) {
+const RENDER_CMDS = new Set(['preview', 'approve', 'final', 'status']);
+const RENDER_VALUE_FLAGS = new Set(['out', 'base', 'story', 'layers', 'audio']);
+const RENDER_USAGE = '用法：render.mjs preview|approve|final|status --out <dir> …';
+
+export function parseCli(argv) {
   const [cmd, ...rest] = argv;
+  if (!cmd || !RENDER_CMDS.has(cmd)) throw new Error(RENDER_USAGE);
   const o = { cmd, base: 'http://127.0.0.1:8770' };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
-    if (a === '--allow-qa-fail') o.allowQaFail = true;
-    else if (a.startsWith('--')) o[a.slice(2)] = rest[++i];
-    else throw new Error('不认识的参数：' + a);
+    if (a === '--allow-qa-fail') { o.allowQaFail = true; continue; }
+    if (!a.startsWith('--')) throw new Error('不认识的参数：' + a);
+    const eq = a.indexOf('=');
+    const flag = eq >= 0 ? a.slice(0, eq) : a;
+    const key = flag.slice(2);
+    if (!RENDER_VALUE_FLAGS.has(key)) throw new Error('不认识的参数：' + flag);
+    let val;
+    if (eq >= 0) {
+      val = a.slice(eq + 1);
+      if (val === '') throw new Error('参数 ' + flag + ' 缺少值');
+    } else {
+      val = rest[++i];
+      if (val == null || val === '' || val.startsWith('--')) throw new Error('参数 ' + flag + ' 缺少值');
+    }
+    o[key] = val;
   }
   if (!o.out) throw new Error('缺少 --out <dir>');
+  if (cmd === 'preview' && !o.story) throw new Error('preview 需要 --story');
   return o;
 }
 
 const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   try {
-    const o = parse(process.argv.slice(2));
+    const o = parseCli(process.argv.slice(2));
     let last = -1;
     o.onProgress = ({ done, frames }) => {
       const pct = Math.floor((done / frames) * 10) * 10;
@@ -161,9 +183,7 @@ if (isMain) {
       console.log('\n终版：' + r.state.final.mp4);
       process.exit(r.state.final.qaOk ? 0 : 1);
     } else if (o.cmd === 'status') {
-      console.log(JSON.stringify(readState(resolve(o.out)), null, 2));
-    } else {
-      throw new Error('用法：render.mjs preview|approve|final|status --out <dir> …');
+      console.log(JSON.stringify(status(o), null, 2));
     }
   } catch (e) {
     console.error(e.message || e);

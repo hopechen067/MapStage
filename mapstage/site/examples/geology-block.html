@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D 地质块与构造模板 · MapStage 示例</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #c8c2b4; font: 13px/1.45 system-ui, sans-serif; color: #241b14; }
+    #stage { position: absolute; inset: 0; }
+    .ui { position: absolute; top: 12px; left: 12px; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+          max-width: calc(100% - 24px); padding: 8px 10px; background: rgba(251, 248, 241, 0.94);
+          border: 1px solid #d5c7ae; border-radius: 8px; box-shadow: 0 2px 10px rgba(36, 27, 20, 0.12); }
+    .ui select, .ui button { font: inherit; padding: 4px 8px; border: 1px solid #d5c7ae; border-radius: 6px; background: #fff; color: inherit; cursor: pointer; }
+    .ui label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+    .ui input[type=range] { width: 88px; accent-color: #9e2a22; }
+    .ui output { font: 12px ui-monospace, Consolas, monospace; min-width: 30px; }
+    .legend { position: absolute; left: 12px; bottom: 12px; z-index: 10; display: flex; flex-direction: column; gap: 4px;
+              min-width: 196px; max-width: 260px; padding: 8px 10px; background: rgba(251, 248, 241, 0.94);
+              border: 1px solid #d5c7ae; border-radius: 8px; box-shadow: 0 2px 10px rgba(36, 27, 20, 0.12); }
+    .legend h4 { margin: 0 0 4px; font-size: 12px; color: #6e5a47; font-weight: 600; }
+    .leg-row { display: flex; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+    .leg-row:hover { background: rgba(158, 42, 34, 0.08); }
+    .leg-row.active { background: rgba(158, 42, 34, 0.16); font-weight: 700; }
+    .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(36, 27, 20, 0.35); flex: none; }
+    .leg-age { margin-left: auto; font: 11px ui-monospace, Consolas, monospace; color: #7a6652; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div class="ui">
+    <label>模板
+      <select id="tpl" aria-label="构造模板"></select>
+    </label>
+    <label>顶面
+      <select id="mode" aria-label="顶面模式">
+        <option value="blend" selected>地图+岩性融合</option>
+        <option value="map">真实地图透出</option>
+        <option value="lithology">纯岩性露头</option>
+      </select>
+    </label>
+    <label>剖切
+      <input id="slice" type="range" min="0" max="0.85" step="0.01" value="0.22" aria-label="剖切进度">
+      <output id="sliceOut">22%</output>
+    </label>
+    <label>垂向夸张
+      <input id="vscale" type="range" min="1" max="12" step="0.5" value="7.0" aria-label="垂向夸张">
+      <output id="vscaleOut">7.0x</output>
+    </label>
+    <label><input id="faults" type="checkbox" checked> 断层面</label>
+    <label><input id="bh" type="checkbox" checked> 钻孔柱</label>
+    <button id="fit" type="button">复位视角</button>
+  </div>
+  <div class="legend" id="legend"></div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script src="../studio/assets/vector-paint.js"></script>
+  <script src="../studio/assets/map-fx.js"></script>
+  <script src="../studio/assets/mapstage-look.js"></script>
+  <script src="../studio/assets/mapstage-story.js"></script>
+  <script src="../studio/assets/mapstage-geology.js"></script>
+  <script src="../studio/assets/mapstage-geology-gl.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const tplSelect = $('tpl');
+    const templates = MapStageGeology.listTemplates();
+    templates.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.title;
+      tplSelect.appendChild(opt);
+    });
+
+    let activeHighlight = null;
+
+    function renderLegend(geo) {
+      const box = $('legend');
+      box.textContent = '';
+      const h = document.createElement('h4');
+      h.textContent = '地层图例（点击高亮）';
+      box.appendChild(h);
+      const model = geo.getModel();
+      model.strata.forEach((s) => {
+        const row = document.createElement('div');
+        row.className = 'leg-row' + (activeHighlight === s.id ? ' active' : '');
+        const sw = document.createElement('span');
+        sw.className = 'swatch';
+        sw.style.background = s.color;
+        const name = document.createElement('span');
+        name.textContent = s.name;
+        const age = document.createElement('span');
+        age.className = 'leg-age';
+        age.textContent = s.age || s.lithology;
+        row.append(sw, name, age);
+        row.onclick = () => {
+          activeHighlight = activeHighlight === s.id ? null : s.id;
+          geo.highlightLayer(activeHighlight);
+          renderLegend(geo);
+        };
+        box.appendChild(row);
+      });
+    }
+
+    MapStageGeology.create($('stage'), {
+      template: 'hexi-qilian',
+      state: {
+        slice: 0.22,
+        sliceAzimuth: 35,
+        surfaceMode: 'blend',
+        verticalScale: 7.0,
+        showFaults: true,
+        showBoreholes: true,
+      },
+    }).then((geo) => {
+      window.geo = geo;
+      renderLegend(geo);
+
+      tplSelect.onchange = () => {
+        const spec = MapStageGeology.getTemplate(tplSelect.value);
+        activeHighlight = null;
+        geo.setModel(spec, {
+          state: {
+            slice: Number($('slice').value),
+            surfaceMode: $('mode').value,
+            verticalScale: Number($('vscale').value),
+            showFaults: $('faults').checked,
+            showBoreholes: $('bh').checked,
+            highlightLayer: null,
+          },
+        });
+        geo.fit({ duration: 700 });
+        renderLegend(geo);
+      };
+
+      $('mode').onchange = () => geo.setLid({ surfaceMode: $('mode').value });
+      $('slice').oninput = () => {
+        const v = Number($('slice').value);
+        $('sliceOut').textContent = Math.round(v * 100) + '%';
+        geo.setSlice(v);
+      };
+      $('vscale').oninput = () => {
+        const v = Number($('vscale').value);
+        $('vscaleOut').textContent = v.toFixed(1) + 'x';
+        geo.setState({ verticalScale: v });
+      };
+      $('faults').onchange = () => geo.setState({ showFaults: $('faults').checked });
+      $('bh').onchange = () => geo.setState({ showBoreholes: $('bh').checked });
+      $('fit').onclick = () => geo.fit({ duration: 600 });
+    });
+  </script>
+</body>
+</html>

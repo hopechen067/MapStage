@@ -32,7 +32,9 @@ const MODES = {
 };
 
 export function parseLayers(spec) {
-  const names = String(spec || 'full').split(',').map((s) => s.trim()).filter(Boolean);
+  const raw = spec == null || spec === '' ? 'full' : String(spec);
+  const names = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (!names.length) throw new Error('--layers 不能为空');
   const ok = new Set(['full', 'map', 'hud']);
   for (const n of names) if (!ok.has(n)) throw new Error('--layers 只能是 full / map / hud（逗号分隔），收到：' + n);
   if (names.includes('full') && names.length > 1) throw new Error('--layers full 不能和 map / hud 混用');
@@ -42,11 +44,12 @@ export function parseLayers(spec) {
 /** 帧文件名：full → f00001.jpg，map → m00001.jpg，hud → h00001.png（hud 永远是透明 PNG）。 */
 export function frameFile(layer, index, ext) {
   const prefix = { full: 'f', map: 'm', hud: 'h' }[layer];
+  if (!prefix) throw new Error('未知图层：' + layer);
   const e = layer === 'hud' ? 'png' : ext;
   return prefix + String(index).padStart(5, '0') + '.' + e;
 }
 
-export function resolveOptions(raw) {
+export function resolveOptions(raw = {}) {
   const mode = raw.mode || 'preview';
   if (!MODES[mode]) throw new Error('--mode 只能是 preview / final');
   if (!raw.out) throw new Error('缺少 --out <dir>');
@@ -56,10 +59,10 @@ export function resolveOptions(raw) {
     story: raw.story || 'examples/story-hexi.json',
     out: resolve(raw.out),
     mode,
-    width: Number(raw.width || m.width),
-    height: Number(raw.height || m.height),
-    fps: Number(raw.fps || m.fps),
-    quality: Number(raw.quality || m.quality),
+    width: raw.width != null ? Number(raw.width) : m.width,
+    height: raw.height != null ? Number(raw.height) : m.height,
+    fps: raw.fps != null ? Number(raw.fps) : m.fps,
+    quality: raw.quality != null ? Number(raw.quality) : m.quality,
     ext: raw.png ? 'png' : 'jpg',
     layers: parseLayers(raw.layers),
     i0: raw.i0 != null ? Number(raw.i0) : null,
@@ -72,6 +75,9 @@ export function resolveOptions(raw) {
   for (const k of ['width', 'height', 'fps', 'quality']) {
     if (!Number.isFinite(o[k]) || o[k] <= 0) throw new Error('--' + k + ' 必须是正数');
   }
+  if (o.i0 != null && (!Number.isInteger(o.i0) || o.i0 < 0)) throw new Error('帧区间不合法：--i0 必须是非负整数');
+  if (o.i1 != null && (!Number.isInteger(o.i1) || o.i1 <= 0)) throw new Error('帧区间不合法：--i1 必须是正整数');
+  if (o.i0 != null && o.i1 != null && o.i0 >= o.i1) throw new Error('帧区间不合法：--i0 必须小于 --i1');
   return o;
 }
 
@@ -178,7 +184,11 @@ export async function shoot(raw) {
   }
 }
 
-function parseArgv(argv) {
+const SHOOT_VALUE_FLAGS = new Set([
+  'base', 'story', 'out', 'mode', 'fps', 'width', 'height', 'quality', 'layers', 'i0', 'i1',
+]);
+
+export function parseCli(argv) {
   const raw = {};
   const flags = { '--force': 'force', '--png': 'png', '--swiftshader': 'swiftshader' };
   for (let i = 0; i < argv.length; i++) {
@@ -186,9 +196,18 @@ function parseArgv(argv) {
     if (flags[a]) { raw[flags[a]] = true; continue; }
     if (a === '--no-precache') { raw.precache = false; continue; }
     if (!a.startsWith('--')) throw new Error('不认识的参数：' + a);
-    const key = a.slice(2);
-    const val = argv[++i];
-    if (val == null || val.startsWith('--')) throw new Error('参数 ' + a + ' 缺少值');
+    const eq = a.indexOf('=');
+    const flag = eq >= 0 ? a.slice(0, eq) : a;
+    const key = flag.slice(2);
+    if (!SHOOT_VALUE_FLAGS.has(key)) throw new Error('不认识的参数：' + flag);
+    let val;
+    if (eq >= 0) {
+      val = a.slice(eq + 1);
+      if (val === '') throw new Error('参数 ' + flag + ' 缺少值');
+    } else {
+      val = argv[++i];
+      if (val == null || val === '' || val.startsWith('--')) throw new Error('参数 ' + flag + ' 缺少值');
+    }
     raw[key] = val;
   }
   return raw;
@@ -197,7 +216,7 @@ function parseArgv(argv) {
 const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   try {
-    const raw = parseArgv(process.argv.slice(2));
+    const raw = parseCli(process.argv.slice(2));
     let lastPct = -1;
     raw.onProgress = ({ done, frames }) => {
       const pct = Math.floor((done / frames) * 10) * 10;

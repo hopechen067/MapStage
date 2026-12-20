@@ -11,7 +11,7 @@
  * with the newest Chromium already in the ms-playwright cache. Set
  * $ANTIQUE_PW_CHROMIUM to force an executable.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -23,6 +23,36 @@ const repoRoot = join(here, '..', '..', '..');
 
 /** WebGL flags every map screenshot needs in headless Chromium. */
 export const GL_ARGS = ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist'];
+
+/** Deterministic CPU rasterization flags (for pixel-identical seek / shoot checks). */
+export const SWIFTSHADER_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+
+/** Resolve a path under the repository-root out/ directory (gitignored). */
+export function repoOutDir(...segments) {
+  return join(repoRoot, 'out', ...segments);
+}
+
+/** Launch Chromium, run fn(browser), and guarantee browser.close() in finally. */
+export async function withBrowser(launchOpts, fn) {
+  if (typeof launchOpts === 'function') {
+    fn = launchOpts;
+    launchOpts = { headless: true, args: GL_ARGS };
+  }
+  const browser = await chromium.launch(launchOpts || { headless: true, args: GL_ARGS });
+  try {
+    return await fn(browser);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Capture a PNG screenshot via an existing CDP session, ensuring parent dir exists. */
+export async function captureCdpShot(cdp, filePath, opts = {}) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png', ...opts });
+  writeFileSync(filePath, Buffer.from(shot.data, 'base64'));
+  return filePath;
+}
 
 function playwrightCandidates() {
   const home = process.env.USERPROFILE || process.env.HOME || homedir();

@@ -54,16 +54,18 @@
     safe.style.width = ((s[2] - s[0]) * 100) + '%';
     safe.style.height = ((s[3] - s[1]) * 100) + '%';
 
-    // 选中的点 → 外接框 → 安全区像素边距 → 机位。只算平面，不计俯仰（见已知限制，pitch 取小值）
+    // 选中的点 → 安全区像素边距 → 计入俯仰与朝向的机位（fitCamera 纯数学反算，不改用不计俯仰的 cameraForBounds）
     function fit() {
       if (!stage) return;
       const pts = sites.filter((x) => picked.has(x.id)).map((x) => x.lngLat);
       if (!pts.length) return;
       const el = $('stage');
-      const b = MapStage.bbox(pts);
       const pad = MapStage.safePadding(el.clientWidth, el.clientHeight);
       // 只选一个点时外接框退化成一点，maxZoom 限住视距，免得拉得无限近
-      const cam = stage.map.cameraForBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, pitch: 20, bearing: 0, maxZoom: 7 });
+      const cam = MapStage.fitCamera(pts, {
+        width: el.clientWidth, height: el.clientHeight,
+        padding: pad, pitch: 20, bearing: 0, maxZoom: 7,
+      });
       stage.map.jumpTo(cam);
     }
 

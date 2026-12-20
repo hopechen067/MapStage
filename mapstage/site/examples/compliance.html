@@ -37,7 +37,12 @@
     const list = document.getElementById('list');
     const report = () => {
       const items = MapStage.complianceCheck(map, { full: true });
-      list.innerHTML = items.map((i) => '<span class="' + (i.ok ? 'ok' : 'bad') + '">' + i.label + '：' + (i.ok ? 'ok' : '不 ok') + '</span>').join('');
+      list.replaceChildren(...items.map((i) => {
+        const span = document.createElement('span');
+        span.className = i.ok ? 'ok' : 'bad';
+        span.textContent = i.label + '：' + (i.ok ? 'ok' : '不 ok');
+        return span;
+      }));
     };
     map.on('load', () => {
       MapStage.addTenDash(map, { visible: true });

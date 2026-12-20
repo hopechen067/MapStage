@@ -7,11 +7,12 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from './lib/pw.mjs';
+import { chromium, GL_ARGS } from './lib/pw.mjs';
+import { DEFAULT_SITE_URL } from './lib/tuner-ui.mjs';
 import { meanAbsDiff, PROBE_VOID, pickExportFrames, qa, runs } from './qa.mjs';
 import { frameFile, shoot } from './shoot.mjs';
 
-const base = (process.argv[2] || 'http://127.0.0.1:8770').replace(/\/$/, '');
+const base = (process.argv[2] || DEFAULT_SITE_URL).replace(/\/$/, '');
 
 // ── 纯函数 ──
 assert.deepEqual(runs([false, true, true, false, true]), [[1, 2], [4, 4]]);
@@ -29,7 +30,7 @@ const FPS = 5;
 const TOTAL = 30;
 const VOID = [200, 100, 50];
 const W = 960, H = 540;
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: GL_ARGS });
 const page = await browser.newPage();
 async function paint(kind, i) {
   return page.evaluate(({ kind, i, W, H, VOID }) => {

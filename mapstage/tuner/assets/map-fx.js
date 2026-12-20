@@ -10,12 +10,14 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = api;
   }
-  if (root) root.AntiqueMapFx = api;
+  if (root) {
+    root.AntiqueMapFx = api;
+    root.MapStageFx = api;
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
   var QUANTIZE = 0.05;
-  var L3_LAYER = 'river-l3';
 
   function quantizeTerrain(value) {
     var v = Number(value);
@@ -161,11 +163,25 @@
     return style;
   }
 
+  function cloneStyleForCreate(style) {
+    if (!style || typeof style !== 'object') return style;
+    var copy = Object.assign({}, style);
+    if (Array.isArray(style.layers)) {
+      copy.layers = style.layers.map(function (layer) {
+        if (!layer || layer.type !== 'raster') return layer;
+        return Object.assign({}, layer, {
+          paint: Object.assign({}, layer.paint || {}),
+        });
+      });
+    }
+    return copy;
+  }
+
   function createMap(maplibregl, opts) {
     opts = opts || {};
     var mode = opts.mode || 'tuner';
     var camera = opts.camera || {};
-    var style = opts.style;
+    var style = cloneStyleForCreate(opts.style);
     applyRasterFadeDuration(style, 0);
     if (opts.terrain && opts.terrain.sourceId) {
       enableStyleTerrain(style, opts.terrain);
@@ -256,10 +272,13 @@
     var timeoutMs = opts.timeoutMs != null ? opts.timeoutMs : 12000;
     return new Promise(function (resolve) {
       var settled = false;
+      var timer = null;
+      var forceTimer = null;
       function finish(ok, reason) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearTimeout(forceTimer);
         try {
           map.off('idle', onIdle);
         } catch (e) {
@@ -280,12 +299,12 @@
         finish(true, 'already');
         return;
       }
-      var timer = setTimeout(function () {
+      timer = setTimeout(function () {
         finish(false, 'timeout');
       }, timeoutMs);
       map.once('idle', onIdle);
-      if (opts.force) {
-        setTimeout(function () {
+      if (opts.force && !settled) {
+        forceTimer = setTimeout(function () {
           var ready =
             (typeof map.loaded !== 'function' || map.loaded()) &&
             (typeof map.areTilesLoaded !== 'function' || map.areTilesLoaded());
@@ -301,20 +320,24 @@
 
   function setMotionLod(map, moving, opts) {
     opts = opts || {};
-    var l3 = opts.l3LayerId || L3_LAYER;
+    var l3 = opts.l3LayerId || null;
     moving = !!moving;
     map.__antiqueMotionLod = moving;
-    if (typeof map.getLayer === 'function' && map.getLayer(l3)) {
+    if (l3 && typeof map.getLayer === 'function' && map.getLayer(l3)) {
       if (moving) {
         try {
-          map.__antiqueL3Vis = map.getLayoutProperty(l3, 'visibility') || 'visible';
+          if (map.__antiqueL3Vis == null) {
+            map.__antiqueL3Vis = map.getLayoutProperty(l3, 'visibility') || 'visible';
+          }
           map.setLayoutProperty(l3, 'visibility', 'none');
         } catch (e) {
           /* ignore */
         }
       } else if (map.__antiqueL3Vis != null) {
+        var prevVis = map.__antiqueL3Vis;
+        map.__antiqueL3Vis = null;
         try {
-          map.setLayoutProperty(l3, 'visibility', map.__antiqueL3Vis);
+          map.setLayoutProperty(l3, 'visibility', prevVis);
         } catch (e2) {
           /* ignore */
         }
@@ -336,13 +359,13 @@
     if (typeof map.stop === 'function') map.stop();
     var gen = (map.__antiqueMotionGen = (map.__antiqueMotionGen || 0) + 1);
     setMotionLod(map, true, lodOpts);
-    map.easeTo(
-      Object.assign({ duration: duration != null ? duration : 900 }, cameraToOpts(camera))
-    );
     map.once('moveend', function () {
       if (map.__antiqueMotionGen !== gen) return;
       setMotionLod(map, false, lodOpts);
     });
+    map.easeTo(
+      Object.assign({ duration: duration != null ? duration : 900 }, cameraToOpts(camera))
+    );
   }
 
   function applyCamera(map, camera, opts) {
@@ -379,6 +402,16 @@
     return Promise.resolve().then(step);
   }
 
+  function lerpBearing(a, b, t) {
+    var d = (b - a) % 360;
+    if (d > 180) d -= 360;
+    else if (d < -180) d += 360;
+    var r = (a + d * t) % 360;
+    if (r > 180) r -= 360;
+    else if (r < -180) r += 360;
+    return r === 0 ? 0 : r;
+  }
+
   function samplePath(fromCam, toCam, n) {
     n = Math.max(2, n || 8);
     var out = [];
@@ -392,8 +425,7 @@
         ],
         zoom: fromCam.zoom + (toCam.zoom - fromCam.zoom) * t,
         pitch: (fromCam.pitch || 0) + ((toCam.pitch || 0) - (fromCam.pitch || 0)) * t,
-        bearing:
-          (fromCam.bearing || 0) + ((toCam.bearing || 0) - (fromCam.bearing || 0)) * t,
+        bearing: lerpBearing(fromCam.bearing || 0, toCam.bearing || 0, t),
       });
     }
     return out;
@@ -573,12 +605,6 @@
     };
   }
 
-  function setCityContinuousRepaint(layer, on) {
-    if (!layer || typeof layer.setContinuousRepaint !== 'function') return false;
-    layer.setContinuousRepaint(!!on);
-    return true;
-  }
-
   return {
     QUANTIZE: QUANTIZE,
     quantizeTerrain: quantizeTerrain,
@@ -604,7 +630,6 @@
     setMotionLod: setMotionLod,
     precacheViewports: precacheViewports,
     samplePath: samplePath,
-    setCityContinuousRepaint: setCityContinuousRepaint,
     readView: readView,
     cameraToOpts: cameraToOpts,
   };

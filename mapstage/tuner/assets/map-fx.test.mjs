@@ -99,10 +99,14 @@ assert.equal(tunedCalls.parallel, 16);
 assert.equal(tunedCalls.workers, 1);
 assert.equal(tunedCalls.mapOptions.maxTileCacheZoomLevels, 5);
 
+assert.equal(fx.setCityContinuousRepaint, undefined, 'dead Three.js helper removed');
+
 let lodClass = '';
+let lodLayerQueried = false;
 const lodMap = {
   getLayer: function () {
-    return { id: 'river-l3' };
+    lodLayerQueried = true;
+    return { id: 'detail-layer' };
   },
   getLayoutProperty: function () {
     return 'visible';
@@ -122,6 +126,7 @@ const lodMap = {
   },
 };
 fx.setMotionLod(lodMap, true);
+assert.equal(lodLayerQueried, false, 'setMotionLod without l3LayerId skips layer lookup');
 assert.equal(lodClass, 'antique-lod-labels');
 assert.equal(lodMap.__antiqueMotionLod, true);
 fx.setMotionLod(lodMap, false);
@@ -223,5 +228,144 @@ const cityCam = fx.reliefCameraForFeature(fakeCamMap, {
   geometry: { type: 'Polygon', coordinates: [[[100.4, 38.9], [100.5, 38.9], [100.5, 39.0], [100.4, 39.0], [100.4, 38.9]]] },
 });
 assert.equal(cityCam.pitch, 66);
+
+// ── Phase 0 regressions: map-fx.js ──────────────────────────
+
+// 1) samplePath: shortest angular bearing interpolation
+{
+  const arcPos = fx.samplePath(
+    { center: [100, 38], zoom: 5, pitch: 20, bearing: 170 },
+    { center: [102, 39], zoom: 7, pitch: 40, bearing: -170 },
+    5
+  );
+  assert.deepEqual(
+    arcPos.map((c) => c.bearing),
+    [170, 175, 180, -175, -170],
+    '170 -> -170 takes +20° arc across 180°'
+  );
+  const arcNeg = fx.samplePath(
+    { center: [100, 38], zoom: 5, bearing: -170 },
+    { center: [102, 39], zoom: 7, bearing: 170 },
+    5
+  );
+  assert.deepEqual(
+    arcNeg.map((c) => c.bearing),
+    [-170, -175, -180, 175, 170],
+    '-170 -> 170 takes -20° arc across -180°'
+  );
+  const arc360 = fx.samplePath(
+    { center: [100, 38], zoom: 5, bearing: 350 },
+    { center: [102, 39], zoom: 7, bearing: 10 },
+    3
+  );
+  assert.deepEqual(arc360.map((c) => c.bearing), [-10, 0, 10]);
+}
+
+// 2) setMotionLod(map, true) idempotent: calling twice must not clobber saved __antiqueL3Vis
+{
+  let curVis = 'visible';
+  const lodOpts = { l3LayerId: 'detail-layer' };
+  const idempMap = {
+    getLayer: (id) => (id === 'detail-layer' ? { id } : null),
+    getLayoutProperty: () => curVis,
+    setLayoutProperty: (_id, _prop, val) => { curVis = val; },
+    getContainer: () => ({ classList: { add() {}, remove() {} } }),
+  };
+  fx.setMotionLod(idempMap, true, lodOpts);
+  assert.equal(curVis, 'none');
+  assert.equal(idempMap.__antiqueL3Vis, 'visible');
+  fx.setMotionLod(idempMap, true, lodOpts);
+  assert.equal(idempMap.__antiqueL3Vis, 'visible', 'second setMotionLod(true) must not clobber saved visibility');
+  fx.setMotionLod(idempMap, false, lodOpts);
+  assert.equal(curVis, 'visible', 'setMotionLod(false) restores original visibility');
+  assert.equal(idempMap.__antiqueL3Vis, null);
+  // After manual hide, a new cycle preserves 'none'
+  curVis = 'none';
+  fx.setMotionLod(idempMap, true, lodOpts);
+  assert.equal(idempMap.__antiqueL3Vis, 'none');
+  fx.setMotionLod(idempMap, false, lodOpts);
+  assert.equal(curVis, 'none');
+}
+
+// 3) easeToCamera: attaches moveend BEFORE easeTo so synchronous duration:0 restores LOD
+{
+  let vis = 'visible';
+  let hasLodClass = false;
+  const moveendHandlers = [];
+  const syncEaseMap = {
+    stop() {},
+    getLayer: (id) => (id === 'detail-layer' ? { id } : null),
+    getLayoutProperty: () => vis,
+    setLayoutProperty: (_id, _prop, val) => { vis = val; },
+    getContainer: () => ({
+      classList: {
+        add: () => { hasLodClass = true; },
+        remove: () => { hasLodClass = false; },
+      },
+    }),
+    once(ev, fn) { if (ev === 'moveend') moveendHandlers.push(fn); },
+    easeTo(opts) {
+      if (opts.duration === 0) {
+        while (moveendHandlers.length) moveendHandlers.shift()();
+      }
+    },
+  };
+  fx.easeToCamera(syncEaseMap, { center: [104, 35], zoom: 5 }, 0, { l3LayerId: 'detail-layer' });
+  assert.equal(syncEaseMap.__antiqueMotionLod, false, 'duration:0 must clear motion LOD');
+  assert.equal(vis, 'visible', 'duration:0 must restore optional detail layer visibility');
+  assert.equal(hasLodClass, false, 'duration:0 must remove LOD label class');
+}
+
+// 4) waitIdle({ force: true }) clears 80ms fallback timeout inside finish()
+{
+  let loadedPolls = 0;
+  const idleListeners = [];
+  const fastMap = {
+    loaded() { loadedPolls += 1; return true; },
+    areTilesLoaded() { return true; },
+    once(ev, fn) { if (ev === 'idle') idleListeners.push(fn); },
+    off(ev, fn) {
+      const i = idleListeners.indexOf(fn);
+      if (i >= 0) idleListeners.splice(i, 1);
+    },
+  };
+  const p = fx.waitIdle(fastMap, { force: true, timeoutMs: 500 });
+  const pollsBeforeIdle = loadedPolls;
+  idleListeners.shift()();
+  const res = await p;
+  assert.deepEqual(res, { ok: true, reason: 'idle' });
+  await new Promise((r) => setTimeout(r, 110));
+  assert.equal(loadedPolls, pollsBeforeIdle, '80ms fallback timeout was cleared on idle finish');
+}
+
+// 5) createMap does not mutate caller opts.style in place
+{
+  const callerStyle = {
+    version: 8,
+    sources: { sat: { type: 'raster' } },
+    layers: [
+      { id: 'satellite', type: 'raster', paint: { 'raster-opacity': 0.7 } },
+      { id: 'bg', type: 'background', paint: { 'background-color': '#000' } },
+    ],
+  };
+  const snapshot = JSON.stringify(callerStyle);
+  let receivedStyle = null;
+  const spyGl = {
+    Map: function MapCtor(opts) { receivedStyle = opts.style; },
+  };
+  fx.createMap(spyGl, {
+    container: 'map',
+    style: callerStyle,
+    camera: { center: [104, 35], zoom: 4 },
+    terrain: { sourceId: 'terrain', exaggeration: 1.4 },
+  });
+  assert.equal(JSON.stringify(callerStyle), snapshot, 'caller opts.style must not be mutated in place');
+  assert.equal(callerStyle.terrain, undefined);
+  assert.equal(callerStyle.sky, undefined);
+  assert.equal(callerStyle.layers[0].paint['raster-fade-duration'], undefined);
+  assert.equal(receivedStyle.layers[0].paint['raster-fade-duration'], 0);
+  assert.deepEqual(receivedStyle.terrain, { source: 'terrain', exaggeration: 1.4 });
+  assert.ok(receivedStyle.sky);
+}
 
 console.log('map-fx.test.mjs ok');

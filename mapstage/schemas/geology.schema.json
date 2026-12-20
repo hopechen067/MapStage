@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skills.local/mapstage/schemas/geology.schema.json",
+  "title": "MapStage geology.json v1",
+  "description": "Declarative 3D geological block model: region bounds/polygon, stratigraphic column, tectonic events (tilt/basin/fold/fault/unconformity/intrusion), optional borehole & surface GeoJSON sources, and styling.",
+  "type": "object",
+  "required": ["version", "id", "region", "strata"],
+  "additionalProperties": true,
+  "properties": {
+    "version": { "const": 1 },
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "region": { "$ref": "#/$defs/region" },
+    "strata": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/stratum" }
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 12,
+      "items": { "$ref": "#/$defs/event" }
+    },
+    "sources": { "$ref": "#/$defs/sources" },
+    "style": { "$ref": "#/$defs/style" },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "center": { "$ref": "#/$defs/lngLat" },
+        "zoom": { "type": "number" },
+        "pitch": { "type": "number", "minimum": 0, "maximum": 80 },
+        "bearing": { "type": "number" }
+      }
+    }
+  },
+  "$defs": {
+    "lngLat": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+    },
+    "lithology": {
+      "enum": ["alluvium", "sandstone", "shale", "limestone", "loess", "granite", "basalt", "mudstone"]
+    },
+    "region": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["bbox", "polygon", "region"] },
+        "bbox": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[west, south, east, north] in WGS84 degrees"
+        },
+        "polygon": {
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/lngLat" },
+          "minItems": 3
+        },
+        "regionId": {
+          "type": ["string", "null"],
+          "description": "Optional REGION_ISOLATE_DATA id when kind is 'region'"
+        },
+        "baseElevation": { "type": "number", "description": "Bottom of the 3D block in meters (typically negative, e.g. -6000)" },
+        "datumElevation": { "type": ["number", "null"], "description": "Reference top elevation for stratigraphic datum in meters; null uses mean surface elevation" },
+        "verticalScale": { "type": "number", "exclusiveMinimum": 0, "maximum": 40 },
+        "gridRes": { "type": "integer", "minimum": 8, "maximum": 128 }
+      }
+    },
+    "stratum": {
+      "type": "object",
+      "required": ["id", "name", "lithology", "thickness", "color"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "age": { "type": "string" },
+        "lithology": { "$ref": "#/$defs/lithology" },
+        "thickness": { "type": "number", "exclusiveMinimum": 0 },
+        "color": { "$ref": "#/$defs/hexColor" },
+        "patternScale": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["tilt", "basin", "dome", "fold", "fault", "unconformity", "intrusion"] },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "azimuth": { "type": "number" },
+        "dip": { "type": "number", "minimum": 0, "maximum": 89 },
+        "dipSide": { "enum": ["left", "right", "north", "south", "east", "west"] },
+        "center": { "$ref": "#/$defs/lngLat" },
+        "radiusKm": {
+          "oneOf": [
+            { "type": "number", "exclusiveMinimum": 0 },
+            { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 2, "maxItems": 2 }
+          ]
+        },
+        "depth": { "type": "number" },
+        "axisAngle": { "type": "number" },
+        "aspect": { "type": "number", "exclusiveMinimum": 0 },
+        "wavelengthKm": { "type": "number", "exclusiveMinimum": 0 },
+        "amplitude": { "type": "number" },
+        "phase": { "type": "number" },
+        "asymmetry": { "type": "number", "minimum": -0.9, "maximum": 0.9 },
+        "kind": { "enum": ["normal", "reverse", "strike-slip"] },
+        "line": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/lngLat" },
+          "minItems": 2
+        },
+        "throw": { "type": "number" },
+        "slipKm": { "type": "number" },
+        "dragKm": { "type": "number", "minimum": 0 },
+        "elevation": { "type": "number" },
+        "coverLayer": { "type": "string" },
+        "topElevation": { "type": "number" },
+        "taper": { "type": "number", "minimum": 0, "maximum": 2 },
+        "lithology": { "$ref": "#/$defs/lithology" },
+        "age": { "type": "string" },
+        "color": { "$ref": "#/$defs/hexColor" }
+      }
+    },
+    "borehole": {
+      "type": "object",
+      "required": ["id", "lngLat", "intervals"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "lngLat": { "$ref": "#/$defs/lngLat" },
+        "collarElevation": { "type": "number" },
+        "intervals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["layerId", "topDepth", "bottomDepth"],
+            "properties": {
+              "layerId": { "type": "string" },
+              "topDepth": { "type": "number", "minimum": 0 },
+              "bottomDepth": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "object",
+      "properties": {
+        "boreholes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/borehole" }
+        },
+        "surfaceGeoJSON": {
+          "type": ["object", "null"],
+          "description": "Optional GeoJSON FeatureCollection with lithology/layerId polygons or fault LineStrings"
+        },
+        "topoGrid": {
+          "type": ["object", "null"],
+          "description": "Optional offline baked elevation grid { nx, ny, elevations: number[] }"
+        }
+      }
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "theme": { "enum": ["parchment", "natural", "night"] },
+        "beddingLines": { "type": "boolean" },
+        "lithologyPattern": { "type": "boolean" },
+        "surfaceMode": { "enum": ["map", "lithology", "blend"] },
+        "faultPlaneOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "showFaults": { "type": "boolean" },
+        "showBoreholes": { "type": "boolean" },
+        "ghostCutHalf": { "type": "boolean" }
+      }
+    }
+  }
+}

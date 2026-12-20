@@ -9,9 +9,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { storyFingerprint } from './lib/fingerprint.mjs';
+import { DEFAULT_SITE_URL } from './lib/tuner-ui.mjs';
 import { approve, final, preview } from './render.mjs';
 
-const base = (process.argv[2] || 'http://127.0.0.1:8770').replace(/\/$/, '');
+const base = (process.argv[2] || DEFAULT_SITE_URL).replace(/\/$/, '');
 const out = mkdtempSync(join(tmpdir(), 'ms-render-'));
 const story = 'examples/story-hexi.json';
 

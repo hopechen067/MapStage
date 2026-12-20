@@ -5,77 +5,42 @@
  *
  * Usage: node mapstage/tuner/scripts/patch-maritime-islands.mjs
  */
-import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  bboxCenter,
+  bboxOfPolys,
+  bboxOfRings,
+  countVerts,
+  readRegionIsolateData,
+  roundPt,
+  writeRegionIsolateData,
+} from './lib/geo.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataPath = join(__dirname, '../assets/region-isolate-data.js');
 
-const text = readFileSync(dataPath, 'utf8');
-const start = text.indexOf('{');
-const end = text.lastIndexOf('};');
-if (start < 0 || end < 0) throw new Error('cannot parse region-isolate-data.js');
-const data = JSON.parse(text.slice(start, end + 1));
-
+const data = readRegionIsolateData(dataPath);
 const china = data.regions.find((r) => r.id === 'china');
 if (!china?.feature?.geometry?.coordinates) throw new Error('china feature missing');
 const parts = china.feature.geometry.coordinates;
 
 function partBbox(poly) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const ring of poly) {
-    for (const p of ring) {
-      minX = Math.min(minX, p[0]);
-      maxX = Math.max(maxX, p[0]);
-      minY = Math.min(minY, p[1]);
-      maxY = Math.max(maxY, p[1]);
-    }
-  }
+  const box = bboxOfRings(poly);
+  const [cx, cy] = bboxCenter(box);
   return {
-    minX,
-    minY,
-    maxX,
-    maxY,
-    cx: (minX + maxX) / 2,
-    cy: (minY + maxY) / 2,
-    area: Math.abs((maxX - minX) * (maxY - minY)),
+    minX: box[0],
+    minY: box[1],
+    maxX: box[2],
+    maxY: box[3],
+    cx,
+    cy,
+    area: Math.abs((box[2] - box[0]) * (box[3] - box[1])),
   };
 }
 
-function roundPt(p) {
-  return [Math.round(p[0] * 1e4) / 1e4, Math.round(p[1] * 1e4) / 1e4];
-}
-
 function clonePolys(indices) {
-  return indices.map((i) => parts[i].map((ring) => ring.map(roundPt)));
-}
-
-function countVerts(polys) {
-  let n = 0;
-  for (const poly of polys) for (const ring of poly) n += ring.length;
-  return n;
-}
-
-function polysBbox(polys) {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const poly of polys) {
-    for (const ring of poly) {
-      for (const p of ring) {
-        minX = Math.min(minX, p[0]);
-        maxX = Math.max(maxX, p[0]);
-        minY = Math.min(minY, p[1]);
-        maxY = Math.max(maxY, p[1]);
-      }
-    }
-  }
-  return [minX, minY, maxX, maxY];
+  return indices.map((i) => parts[i].map((ring) => ring.map((pt) => roundPt(pt))));
 }
 
 const annotated = parts.map((poly, i) => ({ i, ...partBbox(poly) }));
@@ -109,13 +74,7 @@ const RULES = [
     id: 'nansha',
     label: '南沙群岛',
     aliases: ['南沙', 'Nansha', 'Spratly'],
-    test: (p) =>
-      p.cx > 109 &&
-      p.cx < 118.5 &&
-      p.cy > 4.4 &&
-      p.cy < 12.5 &&
-      p.area < 0.5 &&
-      !(p.cx > 114.4 && p.cx < 115.2 && p.cy > 15.7),
+    test: (p) => p.cx > 109 && p.cx < 118.5 && p.cy > 4.4 && p.cy < 12.5 && p.area < 0.5,
   },
   {
     id: 'zengmu',
@@ -138,6 +97,8 @@ for (const rule of RULES) {
   if (!idxs.length) throw new Error('no polygons for ' + rule.id);
   idxs.forEach((i) => used.add(i));
   const polys = clonePolys(idxs);
+  const box = bboxOfPolys(polys);
+  const verts = countVerts(polys);
   islandRegions.push({
     id: rule.id,
     label: rule.label,
@@ -150,9 +111,9 @@ for (const rule of RULES) {
     source: 'Natural Earth 10m via china isolate MultiPolygon parts',
     sourceUrl: 'https://www.naturalearthdata.com/',
     simplifyEpsilonDeg: 0.008,
-    vertexCount: countVerts(polys),
+    vertexCount: verts,
     polyCount: polys.length,
-    bbox: polysBbox(polys),
+    bbox: box,
     feature: {
       type: 'Feature',
       properties: {
@@ -168,7 +129,7 @@ for (const rule of RULES) {
       },
     },
   });
-  console.log(rule.id, idxs.length, 'polys', 'verts', countVerts(polys), 'bbox', polysBbox(polys).map((n) => +n.toFixed(3)));
+  console.log(rule.id, idxs.length, 'polys', 'verts', verts, 'bbox', box.map((n) => +n.toFixed(3)));
 }
 
 // Parent 海域 = union of all extracted island polys (selectable umbrella).
@@ -187,7 +148,7 @@ const parent = {
   simplifyEpsilonDeg: 0.008,
   vertexCount: countVerts(parentPolys),
   polyCount: parentPolys.length,
-  bbox: polysBbox(parentPolys),
+  bbox: bboxOfPolys(parentPolys),
   feature: {
     type: 'Feature',
     properties: {
@@ -209,13 +170,9 @@ const chinaIdx = data.regions.findIndex((r) => r.id === 'china');
 const insertAt = chinaIdx >= 0 ? chinaIdx + 1 : 0;
 data.regions.splice(insertAt, 0, parent, ...islandRegions);
 
-const header =
-  '/* Auto-generated / patched by tuner scripts — china + zangnan + tacheng + maritime islands. */\n';
-writeFileSync(
-  dataPath,
-  header + 'window.REGION_ISOLATE_DATA = ' + JSON.stringify(data, null, 0) + ';\n',
-  'utf8',
-);
+writeRegionIsolateData(dataPath, data, {
+  header: '/* Auto-generated / patched by tuner scripts — china + zangnan + tacheng + maritime islands. */\n',
+});
 
 console.log('wrote', dataPath, 'regions', data.regions.length);
 console.log(

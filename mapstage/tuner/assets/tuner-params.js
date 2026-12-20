@@ -19,13 +19,38 @@
 
   const PRESET_ID = 'antique-default';
 
-  const STORAGE_KEY = 'china-antique-maplibre-tuner-v1';
+  const STORAGE_KEY = 'mapstage-studio-v1';
+  const LEGACY_STORAGE_KEY = 'china-antique-maplibre-tuner-v1';
 
-  // 默认 = 用户手调 antique-default（保留三级河 / 高亮水系字段）
+  /**
+   * 从 storage 读本地缓存：优先读 STORAGE_KEY；没有时兼容读取并迁移 LEGACY_STORAGE_KEY。
+   */
+  function loadStoredRaw(storage) {
+    if (!storage || typeof storage.getItem !== 'function') return null;
+    const current = storage.getItem(STORAGE_KEY);
+    if (current) return current;
+    const legacy = storage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      try {
+        if (typeof storage.setItem === 'function') storage.setItem(STORAGE_KEY, legacy);
+        if (typeof storage.removeItem === 'function') storage.removeItem(LEGACY_STORAGE_KEY);
+      } catch (e) { /* ignore quota/private mode */ }
+      return legacy;
+    }
+    return null;
+  }
+
+  function clearStored(storage) {
+    if (!storage || typeof storage.removeItem !== 'function') return;
+    storage.removeItem(STORAGE_KEY);
+    storage.removeItem(LEGACY_STORAGE_KEY);
+  }
+
+  // 默认 = antique-default v3（与 presets/antique-default.json 对齐）
   const DEFAULT_PARAMS = {
     id: PRESET_ID,
     label: '手绘古地图 · MapLibre + Terrarium 山影',
-    version: 1,
+    version: 3,
     camera: {
       center: [104.0, 35.5],
       zoom: 4.2,
@@ -68,7 +93,7 @@
       hueRotate: -1,
       warmTintAlpha: 0.04,
       warmTintColor: '#9a8868',
-      vignetteStrength: 0.1,
+      vignetteStrength: 0,
     },
     ui: {
       showWater: true,
@@ -182,28 +207,45 @@
       return copy;
     }
 
-    if (override.camera) {
+    function toFiniteNum(v) {
+      if (typeof v !== 'number' && typeof v !== 'string') return null;
+      if (typeof v === 'string' && !v.trim()) return null;
+      const n = Number(v);
+      return isFinite(n) ? n : null;
+    }
+
+    if (override.camera && typeof override.camera === 'object') {
       if (Array.isArray(override.camera.center) && override.camera.center.length >= 2) {
-        out.camera.center = [+override.camera.center[0], +override.camera.center[1]];
+        const lng = toFiniteNum(override.camera.center[0]);
+        const lat = toFiniteNum(override.camera.center[1]);
+        if (lng !== null && lat !== null) {
+          out.camera.center = [lng, lat];
+        }
       }
-      if (override.camera.zoom != null) out.camera.zoom = +override.camera.zoom;
-      if (override.camera.pitch != null) out.camera.pitch = +override.camera.pitch;
-      if (override.camera.bearing != null) out.camera.bearing = +override.camera.bearing;
+      const zoom = toFiniteNum(override.camera.zoom);
+      if (zoom !== null) out.camera.zoom = zoom;
+      const pitch = toFiniteNum(override.camera.pitch);
+      if (pitch !== null) out.camera.pitch = pitch;
+      const bearing = toFiniteNum(override.camera.bearing);
+      if (bearing !== null) out.camera.bearing = bearing;
     }
 
     // v3 键 `mapstage`；旧键 `maplibre` 只读兼容（两者同时存在以 `mapstage` 为准）
     const lookBlock = override.mapstage || override.maplibre;
-    if (lookBlock) {
+    if (lookBlock && typeof lookBlock === 'object') {
       const m = lookBlock;
       if (m.backgroundColor) out.maplibre.backgroundColor = m.backgroundColor;
-      if (m.terrainExaggeration != null) out.maplibre.terrainExaggeration = +m.terrainExaggeration;
+      const terEx = toFiniteNum(m.terrainExaggeration);
+      if (terEx !== null) out.maplibre.terrainExaggeration = terEx;
       if (m.satellite) Object.assign(out.maplibre.satellite, safeKeys(m.satellite));
       if (m.hillshade) {
+        const prevHillEx = out.maplibre.hillshade.exaggeration;
         Object.assign(out.maplibre.hillshade, safeKeys(m.hillshade));
         // MapLibre hillshade-exaggeration 上限为 1；超限会导致 style 无法加载
-        if (out.maplibre.hillshade.exaggeration != null) {
-          out.maplibre.hillshade.exaggeration = Math.min(1, Math.max(0, +out.maplibre.hillshade.exaggeration));
-        }
+        const hillEx = toFiniteNum(out.maplibre.hillshade.exaggeration);
+        out.maplibre.hillshade.exaggeration = hillEx !== null
+          ? Math.min(1, Math.max(0, hillEx))
+          : prevHillEx;
       }
       if (m.water) Object.assign(out.maplibre.water, safeKeys(m.water));
       // 高亮水系 / 湖描边 / 河湖名依赖已移除的分级水系包，旧预设里的键直接丢弃
@@ -213,8 +255,14 @@
     }
 
     if (override.css) Object.assign(out.css, safeKeys(override.css));
-    if (override.ui) Object.assign(out.ui, safeKeys(override.ui));
-    ['showQilian', 'showHighlight', 'showRiverLabels'].forEach(function (k) {
+    if (override.ui && typeof override.ui === 'object') {
+      const uiSafe = safeKeys(override.ui);
+      Object.assign(out.ui, uiSafe);
+      if (!uiSafe.skinId && typeof uiSafe.skin === 'string' && uiSafe.skin) {
+        out.ui.skinId = uiSafe.skin;
+      }
+    }
+    ['showQilian', 'showHighlight', 'showRiverLabels', 'skin'].forEach(function (k) {
       delete out.ui[k];
     });
     if (override.cities) {
@@ -264,14 +312,110 @@
     };
   }
 
+  function exportVector(vector) {
+    const v = vector || DEFAULT_PARAMS.vector;
+    const round = util.round;
+    const o = {
+      relief: !!v.relief,
+      reliefOpacity: round(v.reliefOpacity != null ? v.reliefOpacity : 1, 2),
+      contour: !!v.contour,
+      landcover: !!v.landcover,
+      lights: !!v.lights,
+      nightRaster: !!v.nightRaster,
+    };
+    if (v.paint) o.paint = deepClone(v.paint);
+    if (v.elevStops) o.elevStops = deepClone(v.elevStops);
+    return o;
+  }
+
+  function exportParams(params) {
+    const round = util.round;
+    // 导出结构与 presets/antique-default.json 对齐
+    return {
+      id: params.id || PRESET_ID,
+      label: params.label || DEFAULT_PARAMS.label,
+      version: params.version || DEFAULT_PARAMS.version,
+      season: params.season || null,
+      camera: {
+        center: [round(params.camera.center[0], 4), round(params.camera.center[1], 4)],
+        zoom: round(params.camera.zoom, 2),
+        pitch: round(params.camera.pitch, 1),
+        bearing: round(params.camera.bearing, 1),
+      },
+      mapstage: {
+        backgroundColor: params.maplibre.backgroundColor,
+        terrainExaggeration: round(params.maplibre.terrainExaggeration, 3),
+        satellite: {
+          opacity: round(params.maplibre.satellite.opacity, 3),
+          saturation: round(params.maplibre.satellite.saturation, 3),
+          contrast: round(params.maplibre.satellite.contrast, 3),
+          brightnessMin: round(params.maplibre.satellite.brightnessMin, 3),
+          brightnessMax: round(params.maplibre.satellite.brightnessMax, 3),
+          hueRotate: round(params.maplibre.satellite.hueRotate, 1),
+        },
+        hillshade: {
+          exaggeration: round(params.maplibre.hillshade.exaggeration, 3),
+          illuminationDirection: Math.round(params.maplibre.hillshade.illuminationDirection),
+          shadowColor: params.maplibre.hillshade.shadowColor,
+          highlightColor: params.maplibre.hillshade.highlightColor,
+          accentColor: params.maplibre.hillshade.accentColor,
+        },
+        water: {
+          lakeFill: params.maplibre.water.lakeFill,
+          riverLevel3: params.maplibre.water.riverLevel3,
+          riverLevel2: params.maplibre.water.riverLevel2,
+          riverLevel1: params.maplibre.water.riverLevel1,
+          riverL3Width: round(params.maplibre.water.riverL3Width, 2),
+          riverL2Width: round(params.maplibre.water.riverL2Width, 2),
+          riverL1Width: round(params.maplibre.water.riverL1Width, 2),
+        },
+      },
+      css: {
+        sepia: round(params.css.sepia, 3),
+        saturate: round(params.css.saturate, 3),
+        contrast: round(params.css.contrast, 3),
+        brightness: round(params.css.brightness, 3),
+        hueRotate: round(params.css.hueRotate, 1),
+        warmTintAlpha: round(params.css.warmTintAlpha, 3),
+        warmTintColor: params.css.warmTintColor,
+        vignetteStrength: round(params.css.vignetteStrength, 3),
+      },
+      ui: {
+        showWater: !!(params.ui && params.ui.showWater),
+        showRoads: !(params.ui && params.ui.showRoads === false),
+        showCities: params.ui && params.ui.showCities !== false,
+        showRef: !!(params.ui && params.ui.showRef),
+        showRegionIsolate: !!(params.ui && params.ui.showRegionIsolate),
+        regionIsolateId: (params.ui && params.ui.regionIsolateId) || 'china',
+        viewMode: (params.ui && params.ui.viewMode) === 'globe' ? 'globe' : 'map',
+        sceneId: (params.ui && params.ui.sceneId) || 'china',
+        lightingId: (params.ui && params.ui.lightingId) || 'night',
+        themeId: (params.ui && params.ui.themeId) || 'antique',
+        islandSideColor: (params.ui && params.ui.islandSideColor) || '#6d4a36',
+        skinId: (params.ui && params.ui.skinId) || undefined,
+        basemapId: (params.ui && params.ui.basemapId) || undefined,
+      },
+      cities: {
+        dataFile: (params.cities && params.cities.dataFile) || 'assets/sample-sites.json',
+        halfKm: round((params.cities && params.cities.halfKm) != null ? params.cities.halfKm : 18, 2),
+        renderMode: (params.cities && params.cities.renderMode) || 'fill-extrusion',
+      },
+      vector: exportVector(params.vector),
+    };
+  }
+
   return {
     PRESET_ID: PRESET_ID,
     STORAGE_KEY: STORAGE_KEY,
+    LEGACY_STORAGE_KEY: LEGACY_STORAGE_KEY,
+    loadStoredRaw: loadStoredRaw,
+    clearStored: clearStored,
     DEFAULT_PARAMS: DEFAULT_PARAMS,
     VIEW_CHINA: VIEW_CHINA,
     VIEW_RELIEF: VIEW_RELIEF,
     BASELINE_REF: BASELINE_REF,
     mergeParams: mergeParams,
+    exportParams: exportParams,
     normalizeVector: normalizeVector,
     MAP_MIN_ZOOM: MAP_MIN_ZOOM,
     GLOBE_MIN_ZOOM: GLOBE_MIN_ZOOM,

@@ -20,10 +20,22 @@
  * `polygon-clipping` package (npm i polygon-clipping in a scratch dir, point
  * POLYGON_CLIPPING_DIR at it; default <repo>/out/geotool).
  */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import {
+  bboxOfPolys,
+  bboxOfRings,
+  closeRing,
+  countVerts,
+  douglasPeucker,
+  pointInPolys,
+  readRegionIsolateData,
+  roundPt,
+  signedArea,
+  writeRegionIsolateData,
+} from './lib/geo.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');
@@ -60,55 +72,6 @@ const MARKERS = [
   ['zengmu', 112.28, 3.97, 0.05, 12],
 ];
 
-function signedArea(ring) {
-  let a = 0;
-  for (let i = 0; i < ring.length - 1; i++) {
-    a += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
-  }
-  return a / 2;
-}
-
-function closeRing(ring) {
-  if (!ring || ring.length < 3) return null;
-  const out = ring.map((p) => [Number(p[0]), Number(p[1])]);
-  const a = out[0];
-  const b = out[out.length - 1];
-  if (a[0] !== b[0] || a[1] !== b[1]) out.push([a[0], a[1]]);
-  return out.length >= 4 ? out : null;
-}
-
-function perpDist(p, a, b) {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len2 = dx * dx + dy * dy;
-  if (len2 < 1e-18) return Math.hypot(p[0] - a[0], p[1] - a[1]);
-  const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
-  const x = a[0] + t * dx;
-  const y = a[1] + t * dy;
-  return Math.hypot(p[0] - x, p[1] - y);
-}
-
-function douglasPeucker(points, eps) {
-  if (points.length <= 2) return points.slice();
-  let maxD = 0;
-  let idx = 0;
-  const first = points[0];
-  const last = points[points.length - 1];
-  for (let i = 1; i < points.length - 1; i++) {
-    const d = perpDist(points[i], first, last);
-    if (d > maxD) {
-      maxD = d;
-      idx = i;
-    }
-  }
-  if (maxD > eps) {
-    const left = douglasPeucker(points.slice(0, idx + 1), eps);
-    const right = douglasPeucker(points.slice(idx), eps);
-    return left.slice(0, -1).concat(right);
-  }
-  return [first, last];
-}
-
 function simplifyRing(ring, eps) {
   const closed = closeRing(ring);
   if (!closed) return null;
@@ -119,26 +82,6 @@ function simplifyRing(ring, eps) {
   return closeRing(simp);
 }
 
-function roundPt(p) {
-  return [Math.round(p[0] * 1e4) / 1e4, Math.round(p[1] * 1e4) / 1e4];
-}
-
-function simplifyPolygon(poly) {
-  const outer = closeRing(poly[0]);
-  if (!outer) return null;
-  const area = Math.abs(signedArea(outer));
-  if (area < MIN_ISLAND_AREA) return null;
-  const eps = area >= MAINLAND_AREA_CUT ? LAND_EPS : ISLAND_EPS;
-  const outOuter = simplifyRing(outer, eps);
-  if (!outOuter) return null;
-  const holes = [];
-  for (let i = 1; i < poly.length; i++) {
-    const h = simplifyRing(poly[i], eps);
-    if (h && Math.abs(signedArea(h)) >= MIN_ISLAND_AREA) holes.push(h.map(roundPt));
-  }
-  return [outOuter.map(roundPt)].concat(holes);
-}
-
 function featurePolygons(f) {
   if (!f || !f.geometry) return [];
   const g = f.geometry;
@@ -147,44 +90,41 @@ function featurePolygons(f) {
   return [];
 }
 
-function countVerts(coords) {
-  let n = 0;
-  const walk = (node) => {
-    if (!node) return;
-    if (typeof node[0] === 'number') n += 1;
-    else node.forEach(walk);
-  };
-  walk(coords);
-  return n;
+function geomPolys(geom) {
+  if (!geom) return [];
+  return geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
 }
 
-function bboxOf(coords) {
-  let minLng = 180;
-  let maxLng = -180;
-  let minLat = 90;
-  let maxLat = -90;
-  const walk = (node) => {
-    if (typeof node[0] === 'number') {
-      minLng = Math.min(minLng, node[0]);
-      maxLng = Math.max(maxLng, node[0]);
-      minLat = Math.min(minLat, node[1]);
-      maxLat = Math.max(maxLat, node[1]);
-    } else node.forEach(walk);
-  };
-  walk(coords);
-  return [minLng, minLat, maxLng, maxLat];
-}
-
-
-function loadJson(path) {
-  if (!existsSync(path)) throw new Error('Natural Earth file not found: ' + path);
+function loadJson(path, dir) {
+  if (!existsSync(path)) {
+    throw new Error(
+      'Natural Earth 10m file not found: ' + path + '\n' +
+      'Download the four Natural Earth 10m GeoJSON files into ' + dir + '\n' +
+      '(from https://www.naturalearthdata.com/) or set NE_DIR / pass the directory as CLI arg.'
+    );
+  }
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
 function loadPolygonClipping() {
   const dir = resolve(process.env.POLYGON_CLIPPING_DIR || join(root, '../../out/geotool'));
-  const m = createRequire(join(dir, 'package.json'))('polygon-clipping');
-  return m.default || m;
+  const pkgJson = join(dir, 'package.json');
+  if (!existsSync(pkgJson)) {
+    throw new Error(
+      'Dev-only `polygon-clipping` not found in ' + dir + '.\n' +
+      'Install it into a scratch dir: `mkdir -p "' + dir + '" && npm --prefix "' + dir + '" install polygon-clipping`,\n' +
+      'or point POLYGON_CLIPPING_DIR at an existing install.'
+    );
+  }
+  try {
+    const m = createRequire(pkgJson)('polygon-clipping');
+    return m.default || m;
+  } catch (err) {
+    throw new Error(
+      'Failed to load `polygon-clipping` from ' + dir + ': ' + (err && err.message) + '\n' +
+      'Run `npm --prefix "' + dir + '" install polygon-clipping` or set POLYGON_CLIPPING_DIR.'
+    );
+  }
 }
 
 function simplifyPolys(feature, eps) {
@@ -200,9 +140,9 @@ function simplifyPolys(feature, eps) {
     const holes = [];
     for (let i = 1; i < poly.length; i++) {
       const h = simplifyRing(poly[i], e);
-      if (h && Math.abs(signedArea(h)) >= MIN_ISLAND_AREA) holes.push(h.map(roundPt));
+      if (h && Math.abs(signedArea(h)) >= MIN_ISLAND_AREA) holes.push(h.map((p) => roundPt(p)));
     }
-    polys.push([so.map(roundPt)].concat(holes));
+    polys.push([so.map((p) => roundPt(p))].concat(holes));
   }
   return polys;
 }
@@ -225,25 +165,11 @@ function marker(lng, lat, r, sides) {
     ring.push([lng + r * Math.cos(t), lat + r * Math.sin(t)]);
   }
   ring.push(ring[0].slice());
-  return [ring.map(roundPt)];
+  return [ring.map((p) => roundPt(p))];
 }
 
 function inBox(p, b) {
   return p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
-}
-
-function ringBbox(ring) {
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (const p of ring) {
-    if (p[0] < x0) x0 = p[0];
-    if (p[0] > x1) x1 = p[0];
-    if (p[1] < y0) y0 = p[1];
-    if (p[1] > y1) y1 = p[1];
-  }
-  return [x0, y0, x1, y1];
 }
 
 function toGeometry(polys) {
@@ -309,8 +235,8 @@ function buildChina(ne) {
       geometry,
     },
     maritimeLines,
-    vertexCount: countVerts(geometry.coordinates),
-    bbox: bboxOf(geometry.coordinates),
+    vertexCount: countVerts(geometry),
+    bbox: bboxOfPolys(polys),
     polyCount: polys.length,
   };
 }
@@ -326,16 +252,16 @@ function buildXizang(ne, chinaLand) {
   const zone = [[[z[0], z[1]], [z[2], z[1]], [z[2], z[3]], [z[0], z[3]], [z[0], z[1]]]];
   const landInZone = [];
   for (const poly of featurePolygons(chinaLand)) {
-    const b = ringBbox(poly[0]);
+    const b = bboxOfRings([poly[0]]);
     if (b[2] < z[0] || b[0] > z[2] || b[3] < z[1] || b[1] > z[3]) continue;
     landInZone.push(...pc.intersection([poly], [zone]));
   }
   const pieces = landInZone.length ? pc.difference(landInZone, tibet) : [];
   const zangnanPolys = pieces
     .filter((p) => Math.abs(signedArea(p[0])) >= 0.01)
-    .map((p) => p.map((r) => r.map(roundPt)));
+    .map((p) => p.map((r) => r.map((pt) => roundPt(pt))));
   if (!zangnanPolys.length) throw new Error('No Zangnan land found between Xizang and the China POV outline');
-  const xizangPolys = pc.union(tibet, zangnanPolys).map((p) => p.map((r) => r.map(roundPt)));
+  const xizangPolys = pc.union(tibet, zangnanPolys).map((p) => p.map((r) => r.map((pt) => roundPt(pt))));
   console.log('xizang polys', xizangPolys.length, 'zangnan polys', zangnanPolys.length);
   const mk = (id, label, polys) => ({
     type: 'Feature',
@@ -345,20 +271,20 @@ function buildXizang(ne, chinaLand) {
   return { xizang: mk('xizang', '西藏', xizangPolys), zangnan: mk('zangnan', '藏南', zangnanPolys) };
 }
 
-function patchDataFile(chinaBuilt, built) {
-  const raw = readFileSync(dataPath, 'utf8');
-  const m = raw.match(/^(?:\s*\/\*[\s\S]*?\*\/\s*)?window\.REGION_ISOLATE_DATA\s*=\s*/);
-  if (!m) throw new Error('Unexpected region-isolate-data.js header');
-  const data = JSON.parse(raw.slice(m[0].length).replace(/;\s*$/, ''));
+/**
+ * Patch `china`, `xizang`, and `zangnan` into a parsed region-isolate-data
+ * object. Inserts `zangnan` cleanly if absent (e.g. fresh build-region-isolate
+ * output). Exported for unit testing.
+ */
+export function patchRegions(data, chinaBuilt, built) {
   const regions = data.regions;
-  const at = (id) => {
+  const findRequired = (id) => {
     const i = regions.findIndex((r) => r.id === id);
     if (i < 0) throw new Error(id + ' region missing');
     return i;
   };
-  const chinaIdx = at('china');
-  const xzIdx = at('xizang');
-  const zgIdx = at('zangnan');
+  const chinaIdx = findRequired('china');
+  const xzIdx = findRequired('xizang');
 
   regions[chinaIdx] = {
     ...regions[chinaIdx],
@@ -378,66 +304,75 @@ function patchDataFile(chinaBuilt, built) {
     feature: chinaBuilt.land,
     maritimeLines: chinaBuilt.maritimeLines,
   };
+
   const note = {
     xizang:
       'Natural Earth admin-1 Xizang plus PRC land south of it (China POV), so Tibet includes Zangnan (藏南). Narrative silhouette.',
     zangnan:
       'Natural Earth China POV land south of the admin-1 Xizang outline (Arunachal / Zangnan extent). Narrative silhouette.',
   };
-  for (const [idx, key] of [
-    [xzIdx, 'xizang'],
-    [zgIdx, 'zangnan'],
-  ]) {
-    const coords = built[key].geometry.coordinates;
-    regions[idx] = {
-      ...regions[idx],
-      attribution: note[key],
-      source: NE_SOURCE,
-      sourceUrl: NE_URL,
-      vertexCount: countVerts(coords),
-      bbox: bboxOf(coords),
-      polyCount: built[key].geometry.type === 'Polygon' ? 1 : coords.length,
-      feature: built[key],
-    };
+
+  const xzPolys = geomPolys(built.xizang.geometry);
+  regions[xzIdx] = {
+    ...regions[xzIdx],
+    attribution: note.xizang,
+    source: NE_SOURCE,
+    sourceUrl: NE_URL,
+    vertexCount: countVerts(built.xizang.geometry),
+    bbox: bboxOfPolys(xzPolys),
+    polyCount: xzPolys.length,
+    feature: built.xizang,
+  };
+
+  const zgPolys = geomPolys(built.zangnan.geometry);
+  const existingZgIdx = regions.findIndex((r) => r.id === 'zangnan');
+  const zgBase = existingZgIdx >= 0
+    ? regions[existingZgIdx]
+    : {
+        id: 'zangnan',
+        label: '藏南',
+        kind: 'city',
+        group: 'southwest',
+        parentId: 'xizang',
+        simplifyEpsilonDeg: LAND_EPS,
+      };
+  const zgRegion = {
+    ...zgBase,
+    attribution: note.zangnan,
+    source: NE_SOURCE,
+    sourceUrl: NE_URL,
+    vertexCount: countVerts(built.zangnan.geometry),
+    bbox: bboxOfPolys(zgPolys),
+    polyCount: zgPolys.length,
+    feature: built.zangnan,
+  };
+  let zgIdx = existingZgIdx;
+  if (zgIdx >= 0) {
+    regions[zgIdx] = zgRegion;
+  } else {
+    zgIdx = xzIdx + 1;
+    regions.splice(zgIdx, 0, zgRegion);
   }
 
-  const header =
-    '/* Auto-generated / patched by tuner/scripts/patch-china-boundaries.mjs — do not hand-edit geometry. */\n';
-  writeFileSync(dataPath, header + 'window.REGION_ISOLATE_DATA = ' + JSON.stringify(data) + ';\n', 'utf8');
   return { china: regions[chinaIdx], xizang: regions[xzIdx], zangnan: regions[zgIdx] };
 }
 
-function pointInRing(lng, lat, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const xi = ring[i][0];
-    const yi = ring[i][1];
-    const xj = ring[j][0];
-    const yj = ring[j][1];
-    const inter = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
-    if (inter) inside = !inside;
-  }
-  return inside;
+function patchDataFile(chinaBuilt, built) {
+  const data = readRegionIsolateData(dataPath);
+  const patched = patchRegions(data, chinaBuilt, built);
+  writeRegionIsolateData(dataPath, data, {
+    header: '/* Auto-generated / patched by tuner/scripts/patch-china-boundaries.mjs — do not hand-edit geometry. */\n',
+  });
+  return patched;
 }
 
 function inFeature(lng, lat, feat) {
-  const g = feat.geometry;
-  const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
-  for (const poly of polys) {
-    if (pointInRing(lng, lat, poly[0])) {
-      let hole = false;
-      for (let h = 1; h < poly.length; h++) if (pointInRing(lng, lat, poly[h])) hole = true;
-      if (!hole) return true;
-    }
-  }
-  return false;
+  return pointInPolys([lng, lat], featurePolygons(feat));
 }
 
 function nearFeature(lng, lat, feat, tol) {
-  const g = feat.geometry;
-  const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
   let best = Infinity;
-  for (const poly of polys) {
+  for (const poly of featurePolygons(feat)) {
     for (const ring of poly) {
       for (const p of ring) {
         const d = Math.hypot(p[0] - lng, p[1] - lat);
@@ -490,7 +425,7 @@ function selfCheck(chinaFeat, maritimeLines) {
     walk(coords);
     if (minLat > 5) fails.push('ten-dash does not reach southern SCS (minLat=' + minLat + ')');
   }
-  const bbox = bboxOf(chinaFeat.geometry.coordinates);
+  const bbox = bboxOfPolys(featurePolygons(chinaFeat));
   if (bbox[1] > 5) fails.push('land bbox south too high: ' + bbox[1]);
   if (fails.length) {
     console.error('SELF-CHECK FAILED:\n - ' + fails.join('\n - '));
@@ -498,20 +433,22 @@ function selfCheck(chinaFeat, maritimeLines) {
   }
   console.log('SELF-CHECK OK');
   console.log('  bbox', bbox);
-  console.log('  polys', chinaFeat.geometry.type === 'Polygon' ? 1 : chinaFeat.geometry.coordinates.length);
-  console.log('  verts', countVerts(chinaFeat.geometry.coordinates));
+  console.log('  polys', featurePolygons(chinaFeat).length);
+  console.log('  verts', countVerts(chinaFeat.geometry));
   console.log('  maritimeLines', maritimeLines.geometry.type, 'parts', maritimeLines.geometry.coordinates.length);
 }
 
-
-const dir = resolve(process.argv[2] || process.env.NE_DIR || join(root, '../../out/ne10m'));
-console.log('Natural Earth dir', dir);
-const ne = {};
-for (const [k, name] of Object.entries(NE_FILES)) ne[k] = loadJson(join(dir, name));
-const chinaBuilt = buildChina(ne);
-const built = buildXizang(ne, chinaBuilt.land);
-selfCheck(chinaBuilt.land, chinaBuilt.maritimeLines);
-const patched = patchDataFile(chinaBuilt, built);
-console.log('Patched', dataPath);
-console.log('china verts', patched.china.vertexCount, 'polys', patched.china.polyCount);
-console.log('xizang verts', patched.xizang.vertexCount, 'zangnan verts', patched.zangnan.vertexCount);
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const dir = resolve(process.argv[2] || process.env.NE_DIR || join(root, '../../out/ne10m'));
+  console.log('Natural Earth dir', dir);
+  const ne = {};
+  for (const [k, name] of Object.entries(NE_FILES)) ne[k] = loadJson(join(dir, name), dir);
+  const chinaBuilt = buildChina(ne);
+  const built = buildXizang(ne, chinaBuilt.land);
+  selfCheck(chinaBuilt.land, chinaBuilt.maritimeLines);
+  const patched = patchDataFile(chinaBuilt, built);
+  console.log('Patched', dataPath);
+  console.log('china verts', patched.china.vertexCount, 'polys', patched.china.polyCount);
+  console.log('xizang verts', patched.xizang.vertexCount, 'zangnan verts', patched.zangnan.vertexCount);
+}

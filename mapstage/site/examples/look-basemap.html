@@ -24,8 +24,8 @@
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="../studio/assets/vector-paint.js"></script>
   <script src="../studio/assets/map-fx.js"></script>
-  <!-- 底图样式表（BASEMAP_STYLES）在 tuner-vector.js；不写这行 mount 也会按需自动加载 -->
-  <script src="../studio/assets/tuner-vector.js"></script>
+  <!-- 底图样式表（BASEMAP_STYLES）在 mapstage-look.js；不写这行 mount 也会按需自动加载 -->
+  <script src="../studio/assets/mapstage-look.js"></script>
   <script src="../studio/assets/mapstage-story.js"></script>
   <script>
     // story.look.basemap = 调参台「底图样式」的 id。夜景 = 近黑地形 + 矢量灯光 + GeoNames 模拟夜光图
@@ -63,8 +63,8 @@
       $('basemaps').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
     }
 
-    // AntiqueTunerVector.BASEMAP_STYLES：{ id, label, blurb, stops, hillshade, skinId, lights? }；卫星在叙事运行时里不可用
-    AntiqueTunerVector.BASEMAP_STYLES.filter((s) => !s.satellite).forEach((s) => {
+    // MapStageLook.BASEMAP_STYLES：{ id, label, blurb, stops, hillshade, skinId, lights? }；卫星在叙事运行时里不可用
+    MapStageLook.BASEMAP_STYLES.filter((s) => !s.satellite).forEach((s) => {
       const b = document.createElement('button');
       b.textContent = s.label;
       b.title = s.blurb;
@@ -72,7 +72,7 @@
       b.onclick = () => show(s.id);
       $('basemaps').appendChild(b);
     });
-    $('t').oninput = () => { $('tv').textContent = Number($('t').value).toFixed(1) + ' s'; if (stage) stage.seek(Number($('t').value)); };
+    $('t').oninput = () => { $('tv').textContent = Number($('t').value).toFixed(1) + ' s'; if (stage) stage.render(Number($('t').value)); };
     show(q.get('basemap') || 'nightlights');
   </script>
 </body>

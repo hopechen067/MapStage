@@ -10,6 +10,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <script>
+    /* 明暗偏好先于样式生效，避免闪白 */
+    (function () {
+      try {
+        var t = localStorage.getItem('mapstage-site-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="assets/site.css">
   <style>
     .hero { padding: 72px 0 88px; }
@@ -142,8 +151,8 @@
             <p>五套古卷皮肤、真实地形、可选卫星与水系、区域拆出。调参台里调好，导出 v3 preset JSON。</p>
             <div class="code" data-lang="json" data-title="preset.json"><pre>{
   "version": 3,
-  "skin": "parchment",
-  "terrain": { "exaggeration": 1.0 },
+  "ui": { "skinId": "parchment" },
+  "mapstage": { "terrainExaggeration": 1.6 },
   "camera": { "center": [104, 35.5], "zoom": 4.2 }
 }</pre></div>
           </article>
@@ -161,7 +170,7 @@
           <article class="card layer-card">
             <span class="num">03 · Stage</span>
             <h3>舞台 Stage</h3>
-            <p>给宿主一个 <code>seek(t)</code>：HyperFrames、Remotion、Playwright 截帧都按同一个时间契约逐帧取画面。</p>
+            <p>给宿主一个 <code>seek(t)</code>：Playwright 逐帧截帧、Remotion <code>iframe</code> 实时取帧、HyperFrames 烘焙合成共用同一套时间契约。</p>
             <div class="code" data-lang="js" data-title="host.js"><pre>const stage = await MapStage.mount(el, { preset, story });
 await stage.seek(12.5); // 地图 idle 后才 resolve
 </pre></div>
@@ -241,18 +250,20 @@ await stage.seek(12.5); // 地图 idle 后才 resolve
       <div class="wrap">
         <p class="eyebrow">宿主</p>
         <h2>一个时间契约，三种渲染宿主</h2>
-        <p class="lead">地图页面暴露 <code>window.__mapstageSeek(t)</code>，宿主按帧调用、等 idle 后截图。调参台只负责调参，从不做终版渲染。</p>
+        <p class="lead">地图页面暴露 <code>window.__mapstageSeek(t)</code>：Playwright 直接逐帧截帧，Remotion 用 <code>iframe + postMessage</code> 实时取帧，HyperFrames 先烘焙视频再合成。调参台只负责调参，从不做终版渲染。</p>
         <div class="hosts">
           <article class="card">
             <h3>HyperFrames</h3>
-            <p>页面声明 <code>data-composition-id</code> 与时长，HyperFrames 逐帧驱动。</p>
-            <div class="code" data-lang="js"><pre>await window.__mapstageSeek(frame / fps);</pre></div>
+            <p>HF 禁止实时地图：先用 <code>runtime/render.mjs</code> 烘焙 <code>final.mp4</code>，再以 <code>&lt;video&gt;</code> clip 进 composition 合成。</p>
+            <div class="code" data-lang="html"><pre>&lt;video class="clip" src="map.mp4"
+  data-start="0" data-duration="16"&gt;&lt;/video&gt;</pre></div>
           </article>
           <article class="card">
             <h3>Remotion</h3>
-            <p>共享一个地图组件，<code>delayRender</code> 等 seek 完成再放行。</p>
-            <div class="code" data-lang="js"><pre>const h = delayRender();
-stage.seek(frame / fps).then(() =&gt; continueRender(h));</pre></div>
+            <p>共享组件用 <code>iframe</code> 嵌 <code>host.html</code>，通过 <code>postMessage</code> 发 <code>seek</code>，<code>delayRender</code> 等 <code>seeked</code> 放行。</p>
+            <div class="code" data-lang="html"><pre>&lt;MapStageScene
+  hostUrl="http://127.0.0.1:8770"
+  story="examples/story-hexi.json" /&gt;</pre></div>
           </article>
           <article class="card">
             <h3>Playwright 截帧</h3>
@@ -297,8 +308,8 @@ await page.screenshot({ path });</pre></div>
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="studio/assets/vector-paint.js"></script>
   <script src="studio/assets/map-fx.js"></script>
+  <script src="studio/assets/mapstage-look.js"></script>
   <script src="studio/assets/mapstage-story.js"></script>
-  <script src="assets/stage-kit.js"></script>
   <script>
     (function () {
       // 首页示例卡片：三层各挑一个
@@ -309,92 +320,151 @@ await page.screenshot({ path });</pre></div>
     })();
 
     (function () {
-      var Kit = window.MapStageKit;
-      var DURATION = 16;
-      var SITES = [
-        { name: '武威', lngLat: [102.64, 37.93], tier: 'capital', at: 0 },
-        { name: '张掖', lngLat: [100.45, 38.93], at: 0.33 },
-        { name: '酒泉', lngLat: [98.49, 39.73], at: 0.55 },
-        { name: '嘉峪关', lngLat: [98.29, 39.80], tier: 'pass', at: 0.58, side: 'left' },
-        { name: '瓜州', lngLat: [95.78, 40.52], at: 0.86 },
-        { name: '敦煌', lngLat: [94.66, 40.14], tier: 'capital', at: 1 },
-      ];
-      var ROUTE = [
-        [102.64, 37.93], [101.97, 38.25], [101.09, 38.78], [100.45, 38.93], [99.82, 39.38],
-        [98.49, 39.73], [98.29, 39.80], [97.05, 40.29], [95.78, 40.52], [94.66, 40.14],
-      ];
-      // 镜头：总览停稳 → 跟进中段 → 落到敦煌；每段只动一次，停稳段缓推
-      var SHOTS = [
-        { t: 0, center: [98.7, 39.25], zoom: 5.55, pitch: 38, bearing: 0, push: 0.12 },
-        { t: 7, center: [99.9, 39.05], zoom: 6.3, pitch: 46, bearing: -12, move: 2.2, push: 0.1 },
-        { t: 13, center: [96.2, 40.05], zoom: 6.5, pitch: 48, bearing: -18, move: 2.4, push: 0.08, tilt: 2 },
-      ];
-      var DRAW = [1.2, 13.6];
+      var HERO_STORY = {
+        version: 1,
+        id: 'home-hero-hexi',
+        duration: 16,
+        fps: 30,
+        sites: [
+          { id: 'wuwei', name: '武威', lngLat: [102.64, 37.93], tier: 'capital' },
+          { id: 'zhangye', name: '张掖', lngLat: [100.45, 38.93], tier: 'large' },
+          { id: 'jiuquan', name: '酒泉', lngLat: [98.49, 39.73], tier: 'large' },
+          { id: 'jiayuguan', name: '嘉峪关', lngLat: [98.29, 39.80], tier: 'pass', label: { side: 'left' } },
+          { id: 'guazhou', name: '瓜州', lngLat: [95.78, 40.52], tier: 'medium' },
+          { id: 'dunhuang', name: '敦煌', lngLat: [94.66, 40.14], tier: 'capital' },
+        ],
+        routes: [
+          {
+            id: 'hexi',
+            side: 'red',
+            role: 'primary',
+            coords: [
+              [102.64, 37.93], [101.97, 38.25], [101.09, 38.78], [100.45, 38.93], [99.82, 39.38],
+              [98.49, 39.73], [98.29, 39.80], [97.05, 40.29], [95.78, 40.52], [94.66, 40.14],
+            ],
+            curve: 'none',
+            draw: [1.2, 13.6],
+            hold: 16,
+            ghost: true,
+          },
+        ],
+        // 路线按里程推进，依次点亮沿途城池与关隘；出现后留在画面上（dim → active → normal）
+        beats: [
+          { t: 0, active: ['wuwei'] },
+          { t: 5.3, active: ['zhangye'] },
+          { t: 8.0, active: ['jiuquan', 'jiayuguan'] },
+          { t: 11.8, active: ['guazhou'] },
+          { t: 13.6, active: ['dunhuang'] },
+        ],
+        // 镜头：总览停稳 → 跟进中段 → 落到敦煌；每段只动一次，停稳段缓推
+        shots: [
+          { t: 0, center: [98.7, 39.25], zoom: 5.55, pitch: 38, bearing: 0, push: 0.12 },
+          { t: 7, center: [99.9, 39.05], zoom: 6.3, pitch: 46, bearing: -12, move: 2.2, push: 0.1 },
+          { t: 13, center: [96.2, 40.05], zoom: 6.5, pitch: 48, bearing: -18, move: 2.4, push: 0.08, tilt: 2 },
+        ],
+      };
 
       var frame = document.getElementById('stage');
       var range = document.getElementById('tl-range');
       var tc = document.getElementById('tl-tc');
       var playBtn = document.getElementById('tl-play');
       var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var stage = null;
+      var duration = HERO_STORY.duration;
+      var current = 0;
+      var raf = null;
 
-      var map = Kit.createMap('hero-map', {
-        skin: 'parchment', terrain: 1.6, roads: false, interactive: false,
-        center: SHOTS[0].center, zoom: SHOTS[0].zoom, pitch: SHOTS[0].pitch,
-      });
-      var route = null;
-      var labels = [];
-
-      function render(t) {
-        var cam = Kit.cameraAt(SHOTS, t);
-        map.jumpTo(cam);
-        var p = Kit.smoothstep((t - DRAW[0]) / (DRAW[1] - DRAW[0]));
-        if (route) route.seek(p);
-        labels.forEach(function (l) {
-          var st = p >= l.site.at - 0.02 ? (p < l.site.at + 0.12 || (l.site.at === 1 && p >= 0.98) ? 'active' : 'normal') : 'dim';
-          l.setState(st);
-        });
+      function syncUi(t) {
         range.value = t.toFixed(2);
         tc.textContent = 'seek(' + t.toFixed(2) + ')';
       }
 
-      var stop = null;
-      var current = 0;
+      function renderAt(t) {
+        current = Math.max(0, Math.min(duration, t));
+        if (stage) stage.render(current);
+        syncUi(current);
+      }
+
       function start(from) {
-        if (stop) stop();
-        stop = Kit.play(DURATION, function (t) { current = t; render(t); }, { from: from || 0, loop: true });
+        if (raf) { cancelAnimationFrame(raf); raf = null; }
+        var offset = from != null ? from : current;
+        var t0 = null;
         playBtn.setAttribute('aria-label', '暂停');
         playBtn.innerHTML = '<svg viewBox="0 0 12 12"><rect x="2" y="1.5" width="2.6" height="9" fill="currentColor"/><rect x="7.4" y="1.5" width="2.6" height="9" fill="currentColor"/></svg>';
+        function tick(now) {
+          if (t0 === null) t0 = now;
+          var t = offset + (now - t0) / 1000;
+          if (t >= duration) {
+            t0 = now;
+            offset = 0;
+            t = 0;
+          }
+          renderAt(t);
+          raf = requestAnimationFrame(tick);
+        }
+        raf = requestAnimationFrame(tick);
       }
+
       function pause() {
-        if (stop) stop();
-        stop = null;
+        if (raf) { cancelAnimationFrame(raf); raf = null; }
         playBtn.setAttribute('aria-label', '播放');
         playBtn.innerHTML = '<svg viewBox="0 0 12 12"><path d="M2.5 1.5l8 4.5-8 4.5z" fill="currentColor"/></svg>';
       }
 
-      map.on('load', function () {
-        route = Kit.addRoute(map, { id: 'hexi', side: 'red', coords: ROUTE, width: 4.5 });
-        labels = SITES.map(function (s) {
-          var l = Kit.addLabel(map, s);
-          l.site = s;
-          return l;
+      fetch('studio/presets/antique-default.json')
+        .then(function (res) { return res.ok ? res.json() : {}; })
+        .catch(function () { return {}; })
+        .then(function (preset) {
+          return window.MapStage.mount(document.getElementById('hero-map'), {
+            preset: preset,
+            story: HERO_STORY,
+            interactive: false,
+          });
+        })
+        .then(function (s) {
+          stage = s;
+          duration = stage.duration;
+          range.max = String(duration);
+          window.stage = stage;
+          var rawSeek = stage.seek;
+          window.__mapstageSeek = function (t) {
+            pause();
+            current = Math.max(0, Math.min(duration, t));
+            syncUi(current);
+            return rawSeek(current);
+          };
+          if (reduce) {
+            renderAt(Math.max(0, duration - 0.04));
+            pause();
+            return;
+          }
+          start(0);
+          if ('IntersectionObserver' in window) {
+            new IntersectionObserver(function (es) {
+              es.forEach(function (e) {
+                if (!e.isIntersecting && raf) { pause(); frame.dataset.autopaused = '1'; }
+                else if (e.isIntersecting && frame.dataset.autopaused) { delete frame.dataset.autopaused; start(current); }
+              });
+            }).observe(frame);
+          }
+        })
+        .catch(function (err) {
+          console.error('[mapstage] hero mount failed:', err);
+          pause();
         });
-        Kit.exposeSeek(map, DURATION, function (t) { pause(); current = t; render(t); });
-        if (reduce) { render(DURATION); pause(); return; }
-        start(0);
-        if ('IntersectionObserver' in window) {
-          new IntersectionObserver(function (es) {
-            es.forEach(function (e) {
-              if (!e.isIntersecting && stop) { pause(); frame.dataset.autopaused = '1'; }
-              else if (e.isIntersecting && frame.dataset.autopaused) { delete frame.dataset.autopaused; start(current); }
-            });
-          }).observe(frame);
-        }
-      });
 
-      playBtn.addEventListener('click', function () { if (stop) pause(); else start(current >= DURATION ? 0 : current); });
-      range.addEventListener('input', function () { pause(); current = Number(range.value); render(current); });
-      document.getElementById('tl-safe').addEventListener('change', function (e) { frame.classList.toggle('show-safe', e.target.checked); });
+      playBtn.addEventListener('click', function () {
+        if (!stage) return;
+        if (raf) pause();
+        else start(current >= duration ? 0 : current);
+      });
+      range.addEventListener('input', function () {
+        pause();
+        renderAt(Number(range.value));
+      });
+      document.getElementById('tl-safe').addEventListener('change', function (e) {
+        frame.classList.toggle('show-safe', e.target.checked);
+      });
     })();
   </script>
 </body>

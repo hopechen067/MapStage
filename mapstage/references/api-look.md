@@ -1,8 +1,24 @@
 # 运行时 API · 底图
 
-底图层两个全局：`AntiqueVectorPaint`（`tuner/assets/vector-paint.js`，古卷矢量底图的皮肤与图层）和 `AntiqueMapFx`（`tuner/assets/map-fx.js`，建图、地形、等 idle、预缓存）。做视频或游戏一般用不到它们，`MapStage.mount` / `MapStageBoard.create` 已经包好；需要细调底图时再直接用。
+底图层三个全局：`MapStageLook`（`tuner/assets/mapstage-look.js`，底图样式、夜光、外观解析与对比度判定，纯 UMD 无 DOM）、`AntiqueVectorPaint`（现代别名 `MapStageVectorPaint`，`tuner/assets/vector-paint.js`，古卷矢量底图的皮肤与图层）和 `AntiqueMapFx`（现代别名 `MapStageFx`，`tuner/assets/map-fx.js`，建图、地形、等 idle、预缓存）。做视频或游戏一般用不到它们，`MapStage.mount` / `MapStageBoard.create` 已经包好；需要细调底图时再直接用。
+
+## MapStageLook {#mapstagelook}
+
+纯逻辑模块（`tuner/assets/mapstage-look.js`），由叙事运行时（`mapstage-story.js`）与 Studio 配色面板（`tuner-vector.js`）共同依赖；`AntiqueTunerVector` 为保持兼容仍原样重导出其中全部纯函数。
+
+| 导出 | 说明 |
+|---|---|
+| `BASEMAP_STYLES` / `BASEMAP_IDS` | 8 套 Studio 底图样式表（含 `satellite`）及 7 个叙事可用底图 id（不含卫星） |
+| `SAT_HILLSHADE` / `NIGHT_LIGHT_BOUNDS` | 卫星同款山影常量、默认 GeoNames 夜光图范围 `[60, -2, 150, 56]` |
+| `resolveLook(preset, story)` / `applyLookToStyle(style, look, opts)` | 解析 preset + story 外观并写进 `buildStyle` 产物（隐藏水系直接用 `VP.WATER_LAYER_IDS`） |
+| `findSkin(vpOrId, id?)` / `effectivePaint(VP, vector, skinId)` / `colorRows(VP)` | 皮肤查找、生效配色与调色行 |
+| `baseParts(VP, tileCfg, params)` / `lightsParts(VP, params)` / `applyBasemapParams(params, id)` | 构造海拔设色 / 地表 / 夜景矢量灯光图层，或把底图样式写入 Studio params |
+| `resolveNightConfig(input)` / `nightSpec(input, base)` / `prepareNight(input, base)` | 夜光配置解析、同步数据源与浏览器等经纬重投影（`mercatorRowLat` / `equirectRowForLat` / `equirectToMercator`） |
+| `luminance(color)` / `contrastRatio(a, b)` / `tenDashColor(lookOrDark)` | WCAG 相对亮度（支持 `#rgb` / `#rrggbb` / `rgb()` / `rgba()`）、对比度与十段线自动选色 |
 
 ## AntiqueVectorPaint
+
+同时暴露现代别名 `window.MapStageVectorPaint`（Node 下 `require('./vector-paint.js')`）。
 
 ### AntiqueVectorPaint.SKINS {#antiquevectorpaint-skins}
 
@@ -41,7 +57,7 @@ AntiqueVectorPaint.applyVectorPaint(map, ink.paint);
 
 ### AntiqueVectorPaint.setLandcover(map, on) {#antiquevectorpaint-setlandcover}
 
-植被、农田、沙地等地表图层开关。
+植被、农田、沙地等地表图层开关（远景地表改由海拔设色 `vl-relief` 承担，`setFarLandcover` 仅保留为空数据源兼容桩）。
 
 ### AntiqueVectorPaint.setBuildingExtrusion(map, on) {#antiquevectorpaint-setbuildingextrusion}
 
@@ -53,18 +69,21 @@ AntiqueVectorPaint.applyVectorPaint(map, ink.paint);
 
 ### AntiqueVectorPaint.overlayParts(opts) {#antiquevectorpaint-overlayparts}
 
-只取水系 / 道路图层（`opts.groups: ['water', 'roads']`），叠到卫星图等其它底图上。返回 `sourceId` / `source` / `layers` 等字段，自己 `addSource` + `addLayer`。
+只取水系 / 道路图层（`opts.groups: ['water', 'roads']`），叠到卫星图等其它底图上。返回 `sourceId` / `source` / `layers` / `ids` 字段，自己 `addSource` + `addLayer`。
 
 ### 常量 {#antiquevectorpaint-constants}
 
 | 常量 | 说明 |
 |---|---|
 | `DEM_PRESETS` | `mapterhorn`（默认）/ `terrarium` 两套 DEM |
+| `WATER_LAYER_IDS` / `ROAD_LAYER_IDS` / `LANDCOVER_NATIVE_IDS` | 各组矢量图层 id 列表 |
 | `VIEW_RELIEF` | 祁连山前，看得出地形网格的机位 |
 | `GLYPHS_URL` | 字体地址 |
 | `TERRAIN_EXAGGERATION` / `TERRAIN_REAL_EXAGGERATION` | 默认夸张 / 真实海拔 |
 
 ## AntiqueMapFx
+
+同时暴露现代别名 `window.MapStageFx`（Node 下 `require('./map-fx.js')`）。
 
 ### AntiqueMapFx.setTerrainEx(map, sourceId, ex, view) {#antiquemapfx-setterrainex}
 
@@ -96,8 +115,8 @@ copy(JSON.stringify(AntiqueMapFx.readView(stage.map)));
 
 ### AntiqueMapFx.createMap(maplibregl, opts) {#antiquemapfx-createmap}
 
-调参台用的建图函数：`{ container, style, camera, mode, terrain }`。`mode: 'record'` 时 `pixelRatio: 1`、关淡入。一般用 `MapStage.mount` 就够了。
+调参台用的建图函数：`{ container, style, camera, mode, terrain }`（浅拷贝传入的 `style`，不原地修改调用方对象）。`mode: 'record'` 时 `pixelRatio: 1`、关淡入。一般用 `MapStage.mount` 就够了。
 
 ### 只给交互预览用 {#antiquemapfx-preview-only}
 
-`easeToCamera`、`setMotionLod`（运动时降级）、`terrainRise`（地形升起动画）是调参台交互用的，**录制路径禁止**：它们依赖真实时间，逐帧不可复现。录制只用 `seek(t)` / `jumpTo`。
+`easeToCamera`、`setMotionLod`（运动时降级，支持可选 `opts.l3LayerId`）、`terrainRise`（地形升起动画）是调参台交互用的，**录制路径禁止**：它们依赖真实时间，逐帧不可复现。录制只用 `seek(t)` / `jumpTo`。

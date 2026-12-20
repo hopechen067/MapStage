@@ -7,6 +7,53 @@
  * button opens it.
  */
 
+export const DEFAULT_TUNER_URL = 'http://127.0.0.1:8765';
+export const DEFAULT_SITE_URL = 'http://127.0.0.1:8770';
+export const STORAGE_KEYS = ['mapstage-studio-v1', 'china-antique-maplibre-tuner-v1'];
+
+/** Clear current and legacy Studio localStorage keys on the active page. */
+export async function clearTunerStorage(page) {
+  await page.evaluate((keys) => {
+    try {
+      for (const k of keys) localStorage.removeItem(k);
+    } catch { /* ignore */ }
+  }, STORAGE_KEYS);
+}
+
+/** Read parsed Studio state from primary (or legacy fallback) localStorage key. */
+export function readTunerStorage(page) {
+  return page.evaluate((keys) => {
+    for (const k of keys) {
+      try {
+        const raw = localStorage.getItem(k);
+        if (raw) return JSON.parse(raw);
+      } catch { /* ignore */ }
+    }
+    return null;
+  }, STORAGE_KEYS);
+}
+
+/** Navigate to Studio, clear persisted keys, reload cleanly, and wait for map ready (+ optional idle). */
+export async function bootCleanTuner(page, url, opts = {}) {
+  const timeout = opts.timeout != null ? opts.timeout : 60000;
+  const idleTimeoutMs = opts.idleTimeoutMs != null ? opts.idleTimeoutMs : 20000;
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout });
+  await page.waitForFunction(() => !!window.__tunerMap, null, { timeout });
+  await clearTunerStorage(page);
+  await page.reload({ waitUntil: 'domcontentloaded', timeout });
+  await page.waitForFunction(
+    opts.readyFn || (() => !!window.__tunerMap),
+    null,
+    { timeout }
+  );
+  if (opts.waitIdle !== false) {
+    await page.evaluate(
+      (ms) => (window.AntiqueMapFx ? window.AntiqueMapFx.waitIdle(window.__tunerMap, { timeoutMs: ms, force: true }) : Promise.resolve()),
+      idleTimeoutMs
+    );
+  }
+}
+
 /** Open the tuner side panel the way a user does (idempotent). */
 export async function openTunerPanel(page) {
   const collapsed = await page.evaluate(() => {

@@ -195,4 +195,94 @@ const vis = (st, id) => (layer(st, id).layout || {}).visibility || 'visible';
   assert.deepEqual(schema.properties.look.properties.basemap.enum, ids, 'schema 枚举与 BASEMAP_STYLES 同步');
 }
 
+// ── Studio v3 导出兼容：mapstage.hillshade 与 ui.skin ──────
+{
+  const v3Preset = {
+    version: 3,
+    ui: { basemapId: 'qinglv', skin: 'aged', showWater: false },
+    vector: { relief: true, reliefOpacity: 0.75, lights: false, nightRaster: false },
+    mapstage: { hillshade: { exaggeration: 0.62, shadowColor: '#101010', highlightColor: '#fafafa', accentColor: '#555555' } },
+    maplibre: { hillshade: { exaggeration: 0.1 } },
+  };
+  const r = M.resolveLook(v3Preset, hexi);
+  assert.equal(r.skinId, 'aged', 'ui.skin 作为 ui.skinId 回退被读取');
+  assert.deepEqual(r.hillshade, { exaggeration: 0.62, shadowColor: '#101010', highlightColor: '#fafafa', accentColor: '#555555' }, 'preset.mapstage.hillshade 优先于 maplibre.hillshade');
+
+  // 无底图时 ui.skin 也不丢
+  assert.equal(M.resolveLook({ ui: { skin: 'ink' } }, hexi).skinId, 'ink');
+  assert.equal(M.resolveLook({ ui: { skinId: 'silk', skin: 'ink' } }, hexi).skinId, 'silk', 'ui.skinId 优先于 ui.skin');
+
+  // 无 vector 但带 basemapId + mapstage.hillshade 时仍保留 hillshade 与 skin
+  const v3Minimal = {
+    ui: { basemapId: 'paper', skin: 'ink' },
+    mapstage: { hillshade: { exaggeration: 0.33, shadowColor: '#222222' } },
+  };
+  const rMin = M.resolveLook(v3Minimal, hexi);
+  assert.equal(rMin.skinId, 'ink');
+  assert.equal(rMin.hillshade.exaggeration, 0.33);
+  assert.equal(rMin.hillshade.shadowColor, '#222222');
+}
+
+// ── 未加载 tuner-vector.js 时 lintStory 仍校验 look.basemap ─
+{
+  const vm = await import('node:vm');
+  const storySrc = readFileSync(join(here, 'mapstage-story.js'), 'utf8');
+  const ctx = { console };
+  ctx.globalThis = ctx;
+  ctx.window = ctx;
+  vm.runInNewContext(storySrc, ctx);
+  const MNoTV = ctx.MapStage;
+  assert.equal(ctx.AntiqueTunerVector, undefined);
+  for (const okId of ['natural', 'atlas', 'paper', 'ink', 'qinglv', 'nightlights', 'dusk']) {
+    assert.deepEqual(Array.from(MNoTV.lintStory(story({ basemap: okId }))), [], 'offline allows ' + okId);
+  }
+  const badErrs = MNoTV.lintStory(story({ basemap: 'neon' }));
+  assert.ok(badErrs.some((e) => /look\.basemap 不认识/.test(e)), 'offline rejects unknown basemap: ' + badErrs);
+  const satErrs = MNoTV.lintStory(story({ basemap: 'satellite' }));
+  assert.ok(satErrs.some((e) => /没有卫星底图/.test(e)), 'offline rejects satellite');
+}
+
+// ── mapstage-look.js 独立纯模块契约 & story 不再依赖 tuner-vector.js ─
+{
+  const Look = require('./mapstage-look.js');
+  const requiredKeys = [
+    'BASEMAP_STYLES', 'BASEMAP_IDS', 'SAT_HILLSHADE', 'NIGHT_LIGHT_BOUNDS',
+    'colorRows', 'effectivePaint', 'baseParts', 'applyBasemapParams',
+    'lightsParts', 'resolveNightConfig', 'mercatorRowLat', 'equirectRowForLat',
+    'equirectToMercator', 'findSkin', 'luminance', 'contrastRatio',
+    'tenDashColor', 'resolveLook', 'applyLookToStyle', 'nightSpec', 'prepareNight',
+  ];
+  requiredKeys.forEach((k) => {
+    assert.ok(Look[k] !== undefined, 'MapStageLook exports ' + k);
+  });
+
+  // tenDashColor 对暗底返回浅色、亮底返回深色，MapStage.tenDashColor 同步委派
+  const darkLook = Look.resolveLook({}, story({ basemap: 'nightlights' }));
+  const lightLook = Look.resolveLook({}, story({ basemap: 'qinglv' }));
+  assert.equal(Look.tenDashColor(darkLook), M.TEN_DASH_LIGHT);
+  assert.equal(Look.tenDashColor(lightLook), M.TEN_DASH_INK);
+  assert.equal(M.tenDashColor(darkLook), M.TEN_DASH_LIGHT);
+  assert.equal(M.tenDashColor(false), M.TEN_DASH_INK);
+  assert.equal(M.tenDashColor('#040a1a'), M.TEN_DASH_LIGHT);
+  assert.equal(M.tenDashColor('#7fa8c4'), M.TEN_DASH_INK);
+
+  // applyLookToStyle 使用 VP.WATER_LAYER_IDS 而不是调用 VP.overlayParts
+  let overlayCalls = 0;
+  const spyVP = Object.assign({}, VP, {
+    overlayParts() {
+      overlayCalls += 1;
+      return VP.overlayParts.apply(VP, arguments);
+    },
+  });
+  const st = VP.buildStyle({ paint: VP.DEFAULT_PAINT });
+  Look.applyLookToStyle(st, darkLook, { VP: spyVP });
+  assert.equal(overlayCalls, 0, 'applyLookToStyle uses VP.WATER_LAYER_IDS without calling VP.overlayParts');
+  assert.equal(st.layers.find((l) => l.id === 'vl-water').layout.visibility, 'none');
+
+  // mapstage-story.js 不再加载或引用 tuner-vector.js
+  const storySrc = readFileSync(join(here, 'mapstage-story.js'), 'utf8');
+  assert.ok(!/tuner-vector|AntiqueTunerVector/.test(storySrc), 'mapstage-story.js must not reference tuner-vector.js');
+  assert.ok(/mapstage-look\.js/.test(storySrc), 'mapstage-story.js dynamically loads mapstage-look.js');
+}
+
 console.log('mapstage-look.test ok');

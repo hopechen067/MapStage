@@ -10,16 +10,14 @@
  *   node runtime/verify-story-night.mjs http://127.0.0.1:8770
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from './lib/pw.mjs';
+import { join } from 'node:path';
+import { repoOutDir, SWIFTSHADER_ARGS, withBrowser } from './lib/pw.mjs';
+import { DEFAULT_SITE_URL } from './lib/tuner-ui.mjs';
 
-// SwiftShader（CPU 光栅）：逐像素比较要确定性，且不依赖本机 GPU
-const GL_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-const base = (process.argv[2] || 'http://127.0.0.1:8770').replace(/\/$/, '');
+const base = (process.argv[2] || DEFAULT_SITE_URL).replace(/\/$/, '');
 // 第二个参数可换底图（排查用），默认夜景
 const basemap = process.argv[3] || 'nightlights';
-const outDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'out');
+const outDir = repoOutDir();
 mkdirSync(outDir, { recursive: true });
 
 /**
@@ -60,80 +58,82 @@ async function measureTenDash() {
   };
 }
 
-const browser = await chromium.launch({ headless: true, args: GL_ARGS });
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, colorScheme: 'light' });
 const errors = [];
-page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
-await page.goto(base + '/examples/look-basemap.html?basemap=' + basemap, { waitUntil: 'domcontentloaded', timeout: 60000 });
-// 示例页 show() 里会先 seek(t=0)；这里在它之前就截获 stage，自己做「首帧」
-await page.waitForFunction(() => window.stage && window.stage.map && window.__mapstageSeek, null, { timeout: 90000 });
+const out = await withBrowser({ headless: true, args: SWIFTSHADER_ARGS }, async (browser) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, colorScheme: 'light' });
+  page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
+  await page.goto(base + '/examples/look-basemap.html?basemap=' + basemap, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  // 示例页 show() 里会先 seek(t=0)；这里在它之前就截获 stage，自己做「首帧」
+  await page.waitForFunction(() => window.stage && window.stage.map && window.__mapstageSeek, null, { timeout: 90000 });
 
-const out = await page.evaluate(async () => {
-  const stage = window.stage;
-  const map = stage.map;
-  const canvas = map.getCanvas();
-  const grab = () => canvas.toDataURL('image/png');
-  function stats() {
-    const c = document.createElement('canvas');
-    c.width = canvas.width; c.height = canvas.height;
-    const g = c.getContext('2d');
-    g.drawImage(canvas, 0, 0);
-    const d = g.getImageData(0, 0, c.width, c.height).data;
-    let sum = 0, white = 0, lit = 0, n = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-      sum += y; n++;
-      if (y > 245) white++;
-      if (y > 120) lit++;
+  const res = await page.evaluate(async () => {
+    const stage = window.stage;
+    const map = stage.map;
+    const canvas = map.getCanvas();
+    const grab = () => canvas.toDataURL('image/png');
+    function stats() {
+      const c = document.createElement('canvas');
+      c.width = canvas.width; c.height = canvas.height;
+      const g = c.getContext('2d');
+      g.drawImage(canvas, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let sum = 0, white = 0, lit = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        sum += y; n++;
+        if (y > 245) white++;
+        if (y > 120) lit++;
+      }
+      return { mean: +(sum / n).toFixed(1), whitePct: +(100 * white / n).toFixed(3), litPct: +(100 * lit / n).toFixed(3) };
     }
-    return { mean: +(sum / n).toFixed(1), whitePct: +(100 * white / n).toFixed(3), litPct: +(100 * lit / n).toFixed(3) };
-  }
-  // 首帧：不预缓存，直接拍
-  await stage.seek(0);
-  const first0 = grab();
-  const stats0 = stats();
-  const night = !!map.getLayer('night-lights') && map.isSourceLoaded('nightLights');
-  const mid = 5.2;
-  await stage.seek(mid);
-  const firstMid = grab();
-  const statsMid = stats();
-  await stage.seek(2);
-  await stage.seek(0);
-  const again0 = grab();
-  await stage.seek(mid);
-  const againMid = grab();
-  // 正序 / 倒序（按录制契约先 precache）。t = 2.5 是镜头推进中段，旧外观（不用底图样式）在这个机位
-  // precache 后也不逐像素一致，是既有问题，不在本脚本范围内，所以不取
-  await stage.precache();
-  const times = [0, 1, 4, 5.2, 6.5, 8];
-  const fwd = [];
-  for (const t of times) { await stage.seek(t); fwd.push(grab()); }
-  const back = [];
-  for (let i = times.length - 1; i >= 0; i--) { await stage.seek(times[i]); back[i] = grab(); }
-  const ids = map.getStyle().layers.map((l) => l.id);
-  return {
-    night,
-    look: { basemap: stage.look.basemap, skinId: stage.look.skinId, dark: stage.look.dark },
-    firstFrameStable: first0 === again0,
-    midFrameStable: firstMid === againMid,
-    same: fwd.filter((s, i) => s === back[i]).length,
-    differ: times.filter((t, i) => fwd[i] !== back[i]),
-    total: times.length,
-    stats0, statsMid,
-    borders: ids.filter((id) => /boundary|admin/.test(id)),
-    lights: ids.filter((id) => /^vl-lights|night-lights/.test(id)),
-    check0: stage.check(0),
-    shots: { first: first0, mid: firstMid },
-  };
-});
+    // 首帧：不预缓存，直接拍
+    await stage.seek(0);
+    const first0 = grab();
+    const stats0 = stats();
+    const night = !!map.getLayer('night-lights') && map.isSourceLoaded('nightLights');
+    const mid = 5.2;
+    await stage.seek(mid);
+    const firstMid = grab();
+    const statsMid = stats();
+    await stage.seek(2);
+    await stage.seek(0);
+    const again0 = grab();
+    await stage.seek(mid);
+    const againMid = grab();
+    // 正序 / 倒序（按录制契约先 precache）。t = 2.5 是镜头推进中段，旧外观（不用底图样式）在这个机位
+    // precache 后也不逐像素一致，是既有问题，不在本脚本范围内，所以不取
+    await stage.precache();
+    const times = [0, 1, 4, 5.2, 6.5, 8];
+    const fwd = [];
+    for (const t of times) { await stage.seek(t); fwd.push(grab()); }
+    const back = [];
+    for (let i = times.length - 1; i >= 0; i--) { await stage.seek(times[i]); back[i] = grab(); }
+    const ids = map.getStyle().layers.map((l) => l.id);
+    return {
+      night,
+      look: { basemap: stage.look.basemap, skinId: stage.look.skinId, dark: stage.look.dark },
+      firstFrameStable: first0 === again0,
+      midFrameStable: firstMid === againMid,
+      same: fwd.filter((s, i) => s === back[i]).length,
+      differ: times.filter((t, i) => fwd[i] !== back[i]),
+      total: times.length,
+      stats0, statsMid,
+      borders: ids.filter((id) => /boundary|admin/.test(id)),
+      lights: ids.filter((id) => /^vl-lights|night-lights/.test(id)),
+      check0: stage.check(0),
+      shots: { first: first0, mid: firstMid },
+    };
+  });
 
-// 十段线看得见：配套皮肤一次，再换成宣纸皮肤一次（海面仍是近黑色阶，评审 PR #34 指出的情形）
-out.tenDash = await page.evaluate(measureTenDash);
-const page2 = await browser.newPage({ viewport: { width: 1280, height: 720 }, colorScheme: 'light' });
-page2.on('pageerror', (e) => errors.push(String(e && e.message || e)));
-await page2.goto(base + '/examples/look-basemap.html?basemap=' + basemap + '&skin=parchment', { waitUntil: 'domcontentloaded', timeout: 60000 });
-await page2.waitForFunction(() => window.stage && window.stage.map && window.__mapstageSeek, null, { timeout: 90000 });
-out.tenDashParchment = await page2.evaluate(measureTenDash);
+  // 十段线看得见：配套皮肤一次，再换成宣纸皮肤一次（海面仍是近黑色阶，评审 PR #34 指出的情形）
+  res.tenDash = await page.evaluate(measureTenDash);
+  const page2 = await browser.newPage({ viewport: { width: 1280, height: 720 }, colorScheme: 'light' });
+  page2.on('pageerror', (e) => errors.push(String(e && e.message || e)));
+  await page2.goto(base + '/examples/look-basemap.html?basemap=' + basemap + '&skin=parchment', { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page2.waitForFunction(() => window.stage && window.stage.map && window.__mapstageSeek, null, { timeout: 90000 });
+  res.tenDashParchment = await page2.evaluate(measureTenDash);
+  return res;
+});
 
 writeFileSync(join(outDir, 'story-night-t0.png'), Buffer.from(out.shots.first.split(',')[1], 'base64'));
 writeFileSync(join(outDir, 'story-night-mid.png'), Buffer.from(out.shots.mid.split(',')[1], 'base64'));
@@ -141,7 +141,6 @@ delete out.shots;
 const check0 = out.check0;
 out.check0 = { ok: check0.ok, bad: check0.issues.filter((i) => !i.ok).map((i) => i.label) };
 console.log(JSON.stringify(out, null, 1));
-await browser.close();
 
 let ok = true;
 const fail = (m) => { console.error('FAIL ' + m); ok = false; };

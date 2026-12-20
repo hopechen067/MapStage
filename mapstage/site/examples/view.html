@@ -6,6 +6,15 @@
   <title>示例 · MapStage</title>
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&display=swap" rel="stylesheet">
+  <script>
+    /* 明暗偏好先于样式生效，避免闪白 */
+    (function () {
+      try {
+        var t = localStorage.getItem('mapstage-site-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
@@ -89,7 +98,7 @@
           '<div><h2>相关规范</h2><p><a href="' + siteHref(E.specHref(ex.spec)) + '">' + esc(ex.spec.split('#')[0]) + (ex.spec.indexOf('#') > 0 ? ' · ' + esc(ex.spec.split('#')[1]) : '') + ' →</a></p></div>' +
         '</section>' +
         '<h2 class="ex-code-title">完整代码</h2>' +
-        '<p class="ex-code-hint">整份复制成一个 .html 文件，双击就能打开。脚本和数据都指向本站，不用安装、不用构建。</p>' +
+        '<p class="ex-code-hint">整份保存成 .html，用本地 HTTP 服务打开（如 <code>node mapstage/site/serve.mjs</code> 或任意静态服务器，勿用 <code>file://</code> 双击）。脚本和数据已解析为绝对地址，不用安装、不用构建。</p>' +
         '<div class="code" data-lang="html" data-title="' + esc(file) + '" id="src"><pre>加载中…</pre></div>' +
         (related ? '<section class="ex-related"><h2>同组示例</h2><div>' + related + '</div></section>' : '') +
         '<nav class="doc-pager" aria-label="翻页">' +
@@ -101,11 +110,18 @@
         document.getElementById('demo').src = file + '?r=' + Date.now();
       };
 
-      // 源码：相对路径（../studio/…、./x.json）改成本站绝对地址，复制出去也能跑
+      // 源码：相对路径（../studio/…、./x.json、CSS url(...)）按示例地址解析成绝对地址
       function absolutize(text) {
-        return text.replace(/(["'])(\.\.?\/[^"'\s]*)\1/g, function (all, q, rel) {
-          return q + new URL(rel, demoUrl).href + q;
-        });
+        function resolveRel(rel) {
+          try { return new URL(rel, demoUrl).href; } catch (e) { return rel; }
+        }
+        return text
+          .replace(/(["'])(\.\.?\/[^"'\s)]+)\1/g, function (all, q, rel) {
+            return q + resolveRel(rel) + q;
+          })
+          .replace(/url\(\s*(['"]?)(\.\.?\/[^"'\s)]+)\1\s*\)/g, function (all, q, rel) {
+            return 'url(' + q + resolveRel(rel) + q + ')';
+          });
       }
 
       fetch(file, { cache: 'no-cache' })

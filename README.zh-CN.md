@@ -102,19 +102,29 @@ https://hopechen067.github.io/MapStage/media/long-march-ep14-demo.mp4
 
 ## 装成 agent skill
 
-Skill 在 `mapstage/` 目录。把它复制到你的 agent skills 目录，然后重新加载 skills。
+Skill 在 `mapstage/` 目录（`SKILL.md` + `references/` + 运行时）。安装到你的 agent skills 目录并重载 skills（完整说明见 [mapstage/references/install.md](mapstage/references/install.md)）：
+
+```bash
+# 一行安装（skills CLI）
+npx skills add hopechen067/MapStage --skill mapstage -g
+
+# 或使用 GitHub CLI
+gh skill install hopechen067/MapStage mapstage --scope user
+```
+
+从本地克隆同步精简清单到 `~/.claude/skills/mapstage`、`~/.grok/skills/mapstage`、`~/.codex/skills/mapstage`：
 
 ```bash
 git clone https://github.com/hopechen067/MapStage.git
-cp -R MapStage/mapstage ~/.grok/skills/mapstage
-# 或：~/.claude/skills/mapstage、~/.codex/skills/mapstage
+cd MapStage
+node mapstage/install-skill.mjs --dry-run
+node mapstage/install-skill.mjs
 ```
 
-Windows（PowerShell）：
+也可以手动复制到单个 agent 目录（如 Cursor 的 `.cursor/skills/mapstage/`）：
 
-```powershell
-git clone https://github.com/hopechen067/MapStage.git
-Copy-Item -Recurse -Force .\MapStage\mapstage (Join-Path $env:USERPROFILE ".grok\skills\mapstage")
+```bash
+cp -R MapStage/mapstage ~/.claude/skills/mapstage
 ```
 
 然后对你的 agent 说：
@@ -175,5 +185,5 @@ EOX 公开瓦片一般仅限非商业并需署名。本项目**不**授予任何
 - 请按你的用途遵守各底图 / DEM / CDN 服务方的条款。
 - **数据**：中国轮廓取自 Natural Earth（公共领域）；OSM 来源的轮廓为 ODbL。仓库不含单独的水系数据包。见 [DATA-PROVENANCE.md](DATA-PROVENANCE.md) 与 [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md)。
 - **向社会公开的地图**，视平台和用途可能需要审图号，请按你自己的发布方式判断。
-- **MapLibre / Three.js**：再分发构建时请保留它们的许可。
+- **MapLibre**：再分发构建时请保留其许可。
 - **演示图片与视频**：除另有说明外保留所有权利（见 [LICENSE-EXCEPTIONS.md](LICENSE-EXCEPTIONS.md)）。

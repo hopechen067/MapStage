@@ -43,7 +43,10 @@
     const $ = (id) => document.getElementById(id);
 
     fetch('../studio/presets/antique-default.json')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .then((preset) => MapStage.mount($('stage'), { story, preset }).then((stage) => {
         window.stage = stage;   // 控制台里可以 stage.check(3)、stage.map.getTerrain()
         const fromPreset = preset.ui && preset.ui.skinId;

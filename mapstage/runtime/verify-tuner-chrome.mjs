@@ -18,7 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { loadPlaywright } from './lib/pw.mjs';
+import { GL_ARGS, loadPlaywright, repoOutDir } from './lib/pw.mjs';
 import { readPageCss, readPageSource } from './lib/tuner-source.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,15 +28,19 @@ const html = readFileSync(tunerHtmlPath, 'utf8');
 const source = readPageSource(tunerHtmlPath);
 const scenes = JSON.parse(readFileSync(join(repo, 'tuner', 'scenes.json'), 'utf8'));
 
-function parseRootVars(css, label) {
-  const m = css.match(/:root\s*\{([\s\S]*?)\n\}/);
-  assert.ok(m, label + ' missing :root');
+function parseVarsBlock(block) {
   const vars = {};
-  for (const part of m[1].split(';')) {
+  for (const part of block.split(';')) {
     const kv = part.match(/--([\w-]+)\s*:\s*([\s\S]+)/);
     if (kv) vars['--' + kv[1]] = kv[2].trim();
   }
   return vars;
+}
+
+function parseBlock(css, pattern, label) {
+  const m = css.match(pattern);
+  assert.ok(m, label);
+  return parseVarsBlock(m[1]);
 }
 
 function parseRgb(cssColor) {
@@ -45,14 +49,30 @@ function parseRgb(cssColor) {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-// --- tokens: Studio wears the site's palette ---------------------------------------
-const studioVars = parseRootVars(readPageCss(tunerHtmlPath), 'tuner.css');
-const siteVars = parseRootVars(readFileSync(join(repo, 'site', 'assets', 'site.css'), 'utf8'), 'site.css');
-for (const k of ['--paper', '--paper-2', '--card', '--ink', '--ink-2', '--ink-3', '--rule', '--seal', '--seal-ink', '--water', '--gold']) {
-  assert.ok(studioVars[k], 'tuner.css :root missing ' + k);
-  assert.equal(studioVars[k], siteVars[k], k + ' must equal the site token');
+// --- tokens: Studio and site share tuner/assets/tokens.css ----------------------------
+const tokensCss = readFileSync(join(repo, 'tuner', 'assets', 'tokens.css'), 'utf8');
+const tunerCss = readPageCss(tunerHtmlPath);
+const siteCss = readFileSync(join(repo, 'site', 'assets', 'site.css'), 'utf8');
+
+assert.match(tunerCss, /@import\s+(?:url\(\s*['"]?tokens\.css['"]?\s*\)|['"]tokens\.css['"])\s*;/, 'tuner.css must @import tokens.css');
+assert.match(siteCss, /@import\s+(?:url\(\s*['"]?\.\.\/studio\/assets\/tokens\.css['"]?\s*\)|['"]\.\.\/studio\/assets\/tokens\.css['"])\s*;/, 'site.css must @import ../studio/assets/tokens.css');
+
+const lightTokens = parseBlock(tokensCss, /:root\s*\{([\s\S]*?)\n\}/, 'tokens.css missing light :root');
+const mediaDarkTokens = parseBlock(tokensCss, /:root:not\(\[data-theme=['"]light['"]\]\)\s*\{([\s\S]*?)\}/, 'tokens.css missing prefers-color-scheme dark block');
+const attrDarkTokens = parseBlock(tokensCss, /:root\[data-theme=['"]dark['"]\]\s*\{([\s\S]*?)\n\}/, 'tokens.css missing [data-theme=dark] block');
+
+const COLOR_TOKENS = ['--paper', '--paper-2', '--card', '--ink', '--ink-2', '--ink-3', '--rule', '--seal', '--seal-ink', '--gold', '--shadow'];
+const FONT_TOKENS = ['--serif', '--sans', '--mono'];
+for (const k of [...COLOR_TOKENS, ...FONT_TOKENS]) {
+  assert.ok(lightTokens[k], 'tokens.css light :root missing ' + k);
 }
-assert.match(studioVars['--serif'], /Noto Serif SC/);
+for (const k of COLOR_TOKENS) {
+  assert.ok(mediaDarkTokens[k], 'tokens.css prefers-color-scheme dark missing ' + k);
+  assert.ok(attrDarkTokens[k], 'tokens.css [data-theme=dark] missing ' + k);
+  assert.equal(mediaDarkTokens[k], attrDarkTokens[k], 'tokens.css dark blocks disagree on ' + k);
+}
+assert.match(lightTokens['--serif'], /Noto Serif SC/);
+const studioVars = parseBlock(tunerCss, /:root\s*\{([\s\S]*?)\n\}/, 'tuner.css missing :root');
 assert.ok(studioVars['--map-bg'], 'tuner.css keeps --map-bg for the canvas backdrop');
 
 // --- structure ------------------------------------------------------------------------
@@ -62,6 +82,7 @@ for (const id of [
   'lighting-grid', 'theme-grid', 'skin-list', 'btn-relief', 'btn-contour', 'btn-landcover', 'btn-vector-reset', 'btn-copy', 'btn-download', 'btn-paste', 'btn-reset',
   'sw-sat', 'btn-water', 'btn-roads', 'btn-cities', 'btn-isolate',
   'isolate-region', 'isolate-region-btns', 'isolate-city-btns', 'btn-china', 'btn-terrain-rise',
+  'btn-geo-enable', 'geo-template', 'geo-slice', 'btn-geo-copy', 'btn-geo-copy-story',
   'st-preset', 'paint-summary', 'css-summary', 'attribution-note',
 ]) {
   assert.ok(new RegExp('id="' + id + '"').test(html), 'index.html missing #' + id);
@@ -77,7 +98,7 @@ assert.match(html, /class="chip"/);
 assert.match(source, /function setPanelOpen/);
 
 const tabTargets = [...html.matchAll(/<a href="#(sec-[a-z]+)"/g)].map((m) => m[1]);
-assert.deepEqual(tabTargets, ['sec-layers', 'sec-look', 'sec-camera', 'sec-isolate', 'sec-preset']);
+assert.deepEqual(tabTargets, ['sec-layers', 'sec-look', 'sec-camera', 'sec-isolate', 'sec-geology', 'sec-preset']);
 for (const t of tabTargets) assert.ok(html.includes('id="' + t + '"'), 'panel tab points at missing #' + t);
 
 assert.ok(Array.isArray(scenes.scenes) && scenes.scenes.length >= 6, 'scenes.json must list scene items');
@@ -89,12 +110,12 @@ for (const gone of ['look-rail', 'status-bar', 'panel-toggle', 'demo-banner', 's
 }
 
 console.log('TUNER CHROME STATIC OK');
-console.log(JSON.stringify({ paper: studioVars['--paper'], seal: studioVars['--seal'], scenes: scenes.scenes.length }, null, 2));
+console.log(JSON.stringify({ paper: lightTokens['--paper'], seal: lightTokens['--seal'], scenes: scenes.scenes.length }, null, 2));
 
 const base = (process.argv[2] || '').replace(/\/$/, '');
 if (!base) process.exit(0);
 
-const shotDir = process.env.CHROME_SHOT_DIR || join(repo, '..', 'out', 'fx-verify');
+const shotDir = process.env.CHROME_SHOT_DIR || repoOutDir('fx-verify');
 mkdirSync(shotDir, { recursive: true });
 
 let chromium;
@@ -124,7 +145,7 @@ async function openPage(browser, viewport, colorScheme) {
   return { ctx, page, errors };
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, args: GL_ARGS });
 try {
   // ---- desktop ------------------------------------------------------------------
   const { ctx, page, errors } = await openPage(browser, { width: 1440, height: 900 }, 'light');
@@ -174,7 +195,7 @@ try {
   }));
   let pv = await panes();
   assert.deepEqual(pv.visible, ['sec-layers'], 'default shows only the layers section');
-  for (const t of ['look', 'camera', 'isolate', 'preset', 'layers']) {
+  for (const t of ['look', 'camera', 'isolate', 'geology', 'preset', 'layers']) {
     await page.click(`#panel-tabs a[href="#sec-${t}"]`);
     await page.waitForTimeout(150);
     pv = await panes();

@@ -27,10 +27,8 @@
   <script src="vendor/maplibre-gl.js?v=20260903-mesh-rim14"></script>
   <script src="assets/map-fx.js?v=20260823-blackbg"></script>
   <script src="assets/vector-paint.js?v=20260929-roadtiers"></script>
-  <!-- Three.js r160 · 3D 城池 custom layer 依赖 -->
-  <script src="https://unpkg.com/three@0.160.0/build/three.min.js" crossorigin="anonymous" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O"></script>
   <script src="assets/han-city-3d.js?v=20260829-isolate-cities"></script>
-  <!-- Tile endpoints: public default has satellite OFF; optional local override is gitignored -->
+  <!-- Tile endpoints: public default uses EOX Sentinel-2 cloudless + AWS Terrarium; optional local override is gitignored -->
   <script src="map-tiles.config.js"></script>
   <script src="map-tiles.config.local.js" onerror="/* optional local overrides */"></script>
   <link rel="stylesheet" href="assets/tuner.css?v=20261020-studio" />
@@ -89,6 +87,7 @@
           <a href="#sec-look" role="tab">风格</a>
           <a href="#sec-camera" role="tab">镜头</a>
           <a href="#sec-isolate" role="tab">拆出</a>
+          <a href="#sec-geology" role="tab">地质</a>
           <a href="#sec-preset" role="tab">预设</a>
         </nav>
 
@@ -135,27 +134,27 @@
               <summary>卫星 <small>Satellite</small></summary>
               <div class="group-body">
                         <div class="ctrl" data-key="satellite.opacity">
-                          <div class="ctrl-row"><label>不透明度 opacity</label><span class="val">0.42</span></div>
+                          <div class="ctrl-row"><label>不透明度 opacity</label><span class="val">0.7</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.saturation">
-                          <div class="ctrl-row"><label>饱和度 saturation</label><span class="val">-0.55</span></div>
+                          <div class="ctrl-row"><label>饱和度 saturation</label><span class="val">-0.08</span></div>
                           <input type="range" min="-1" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.contrast">
-                          <div class="ctrl-row"><label>对比度 contrast</label><span class="val">-0.08</span></div>
+                          <div class="ctrl-row"><label>对比度 contrast</label><span class="val">0.02</span></div>
                           <input type="range" min="-1" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.brightnessMin">
-                          <div class="ctrl-row"><label>亮度下限 brightness-min</label><span class="val">0.14</span></div>
+                          <div class="ctrl-row"><label>亮度下限 brightness-min</label><span class="val">0.08</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.brightnessMax">
-                          <div class="ctrl-row"><label>亮度上限 brightness-max</label><span class="val">0.82</span></div>
+                          <div class="ctrl-row"><label>亮度上限 brightness-max</label><span class="val">0.96</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="satellite.hueRotate">
-                          <div class="ctrl-row"><label>色相旋转 hue-rotate (°)</label><span class="val">18</span></div>
+                          <div class="ctrl-row"><label>色相旋转 hue-rotate (°)</label><span class="val">12</span></div>
                           <input type="range" min="0" max="360" step="1" />
                         </div>
               </div>
@@ -164,7 +163,7 @@
               <summary>山影与地形 <small>Hillshade · Terrain</small></summary>
               <div class="group-body">
                         <div class="ctrl" data-key="hillshade.exaggeration">
-                          <div class="ctrl-row"><label>山影强度 exaggeration</label><span class="val">0.48</span></div>
+                          <div class="ctrl-row"><label>山影强度 exaggeration</label><span class="val">0.42</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="hillshade.illuminationDirection">
@@ -200,7 +199,7 @@
                           </div>
                         </div>
                         <div class="ctrl" data-key="terrainExaggeration">
-                          <div class="ctrl-row"><label>地形夸张 terrain</label><span class="val">0.22</span></div>
+                          <div class="ctrl-row"><label>地形夸张 terrain</label><span class="val">1.6</span></div>
                           <input type="range" min="0" max="3" step="0.01" />
                         </div>
               </div>
@@ -220,23 +219,23 @@
               </div>
             </div>
                         <div class="ctrl" data-key="css.sepia">
-                          <div class="ctrl-row"><label>sepia</label><span class="val">0.42</span></div>
+                          <div class="ctrl-row"><label>sepia</label><span class="val">0.08</span></div>
                           <input type="range" min="0" max="1" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.saturate">
-                          <div class="ctrl-row"><label>saturate</label><span class="val">0.72</span></div>
+                          <div class="ctrl-row"><label>saturate</label><span class="val">0.98</span></div>
                           <input type="range" min="0" max="2" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.contrast">
-                          <div class="ctrl-row"><label>contrast</label><span class="val">1.06</span></div>
+                          <div class="ctrl-row"><label>contrast</label><span class="val">1.03</span></div>
                           <input type="range" min="0.5" max="2" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.brightness">
-                          <div class="ctrl-row"><label>brightness</label><span class="val">0.97</span></div>
+                          <div class="ctrl-row"><label>brightness</label><span class="val">1</span></div>
                           <input type="range" min="0.5" max="1.5" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.hueRotate">
-                          <div class="ctrl-row"><label>hue-rotate (°)</label><span class="val">-6</span></div>
+                          <div class="ctrl-row"><label>hue-rotate (°)</label><span class="val">-1</span></div>
                           <input type="range" min="-30" max="30" step="1" />
                         </div>
                         <div class="ctrl" data-key="css.warmTintColor" data-type="color">
@@ -247,11 +246,11 @@
                           </div>
                         </div>
                         <div class="ctrl" data-key="css.warmTintAlpha">
-                          <div class="ctrl-row"><label>暖色叠层 α</label><span class="val">0.14</span></div>
+                          <div class="ctrl-row"><label>暖色叠层 α</label><span class="val">0.04</span></div>
                           <input type="range" min="0" max="0.5" step="0.01" />
                         </div>
                         <div class="ctrl" data-key="css.vignetteStrength">
-                          <div class="ctrl-row"><label>暗角强度 vignette</label><span class="val">0.22</span></div>
+                          <div class="ctrl-row"><label>暗角强度 vignette</label><span class="val">0</span></div>
                           <input type="range" min="0" max="0.8" step="0.01" />
                         </div>
               </div>
@@ -281,7 +280,7 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.26</span>
+                              <span class="val alpha-val">0.9</span>
                             </div>
                           </div>
                         </div>
@@ -293,12 +292,12 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.28</span>
+                              <span class="val alpha-val">0.55</span>
                             </div>
                           </div>
                         </div>
                         <div class="ctrl" data-key="water.riverL3Width">
-                          <div class="ctrl-row"><label>三级河线宽 base</label><span class="val">0.7</span></div>
+                          <div class="ctrl-row"><label>三级河线宽 base</label><span class="val">1.2</span></div>
                           <input type="range" min="0.1" max="3" step="0.05" />
                         </div>
                         <div class="ctrl" data-key="water.riverLevel2" data-type="rgba">
@@ -309,12 +308,12 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.34</span>
+                              <span class="val alpha-val">0.88</span>
                             </div>
                           </div>
                         </div>
                         <div class="ctrl" data-key="water.riverL2Width">
-                          <div class="ctrl-row"><label>二级河线宽 base</label><span class="val">1.0</span></div>
+                          <div class="ctrl-row"><label>二级河线宽 base</label><span class="val">2</span></div>
                           <input type="range" min="0.2" max="4" step="0.05" />
                         </div>
                         <div class="ctrl" data-key="water.riverLevel1" data-type="rgba">
@@ -325,12 +324,12 @@
                             <div class="alpha-wrap">
                               <label>α</label>
                               <input type="range" min="0" max="1" step="0.01" class="alpha" />
-                              <span class="val alpha-val">0.52</span>
+                              <span class="val alpha-val">0.95</span>
                             </div>
                           </div>
                         </div>
                         <div class="ctrl" data-key="water.riverL1Width">
-                          <div class="ctrl-row"><label>一级河线宽 base</label><span class="val">1.6</span></div>
+                          <div class="ctrl-row"><label>一级河线宽 base</label><span class="val">1.8</span></div>
                           <input type="range" min="0.2" max="6" step="0.05" />
                         </div>
               </div>
@@ -346,15 +345,15 @@
             <p class="hint">拖动地图会同步读数。看山脊 mesh：点「地形隆起」飞到祁连近景（zoom≈11 · pitch≈70），别停在全国俯视。</p>
             <div class="group-flat">
                         <div class="ctrl" data-key="camera.centerLng">
-                          <div class="ctrl-row"><label>经度 lng</label><span class="val">100.2</span></div>
+                          <div class="ctrl-row"><label>经度 lng</label><span class="val">104</span></div>
                           <input type="range" min="70" max="140" step="0.1" />
                         </div>
                         <div class="ctrl" data-key="camera.centerLat">
-                          <div class="ctrl-row"><label>纬度 lat</label><span class="val">38.5</span></div>
+                          <div class="ctrl-row"><label>纬度 lat</label><span class="val">35.5</span></div>
                           <input type="range" min="15" max="55" step="0.1" />
                         </div>
                         <div class="ctrl" data-key="camera.zoom">
-                          <div class="ctrl-row"><label>缩放 zoom</label><span class="val">5.2</span></div>
+                          <div class="ctrl-row"><label>缩放 zoom</label><span class="val">4.2</span></div>
                           <input type="range" min="3" max="14" step="0.1" />
                         </div>
                         <div class="ctrl" data-key="camera.pitch">
@@ -362,7 +361,7 @@
                           <input type="range" min="0" max="85" step="1" />
                         </div>
                         <div class="ctrl" data-key="camera.bearing">
-                          <div class="ctrl-row"><label>方位 bearing</label><span class="val">-8</span></div>
+                          <div class="ctrl-row"><label>方位 bearing</label><span class="val">0</span></div>
                           <input type="range" min="-180" max="180" step="1" />
                         </div>
             </div>
@@ -390,6 +389,108 @@
             </div>
           </section>
 
+          <!-- 地质建模 -->
+          <section class="sec" id="sec-geology">
+            <div class="toggle-list">
+              <div class="toggle-row"><span>启用三维地质块</span><button type="button" class="tgl" id="btn-geo-enable" aria-label="启用三维地质块"></button></div>
+            </div>
+            <div class="geo-pick-readout" id="geo-pick-readout">开启三维地质块后，点击侧壁或剖切面可查询岩性、年代与埋深。</div>
+            <div class="field-label">构造模板与范围</div>
+            <div class="btn-row isolate-pick">
+              <select class="btn-select" id="geo-template" aria-label="构造模板"></select>
+              <button type="button" class="btn" id="btn-geo-fit" title="飞到地质块最佳视角">定位</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn" id="btn-geo-use-isolate" title="用「拆出」当前选中的省/市轮廓替换地质块范围">套用「拆出」区域轮廓</button>
+            </div>
+
+            <details class="group" open>
+              <summary>剖切与外观 <small>Slice · Lid · Explode</small></summary>
+              <div class="group-body">
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-surface-mode">顶面模式</label></div>
+                  <select class="btn-select" id="geo-surface-mode" aria-label="顶面模式">
+                    <option value="blend">地图 + 岩性融合</option>
+                    <option value="map">真实地图透出</option>
+                    <option value="lithology">纯岩性露头</option>
+                  </select>
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-slice">剖切进度</label><span class="val" id="geo-slice-val">28%</span></div>
+                  <input type="range" id="geo-slice" min="0" max="0.95" step="0.01" value="0.28" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-azimuth">剖切方位角</label><span class="val" id="geo-azimuth-val">35°</span></div>
+                  <input type="range" id="geo-azimuth" min="0" max="360" step="5" value="35" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-lid-lift">掀盖高度</label><span class="val" id="geo-lid-lift-val">0m</span></div>
+                  <input type="range" id="geo-lid-lift" min="0" max="6000" step="100" value="0" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-lid-opacity">顶盖不透明度</label><span class="val" id="geo-lid-opacity-val">92%</span></div>
+                  <input type="range" id="geo-lid-opacity" min="0" max="1" step="0.02" value="0.92" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-explode">分层爆裂间距</label><span class="val" id="geo-explode-val">0%</span></div>
+                  <input type="range" id="geo-explode" min="0" max="1" step="0.02" value="0" />
+                </div>
+                <div class="geo-range-row">
+                  <div class="ctrl-row"><label for="geo-vscale">垂向夸张</label><span class="val" id="geo-vscale-val">7.0x</span></div>
+                  <input type="range" id="geo-vscale" min="1" max="12" step="0.5" value="7.0" />
+                </div>
+                <div class="toggle-list" style="margin-top:8px">
+                  <div class="toggle-row"><span>显示断层面</span><button type="button" class="tgl active" id="geo-faults" aria-label="显示断层面"></button></div>
+                  <div class="toggle-row"><span>显示钻孔柱</span><button type="button" class="tgl active" id="geo-boreholes" aria-label="显示钻孔柱"></button></div>
+                  <div class="toggle-row"><span>保留切去半侧线框</span><button type="button" class="tgl active" id="geo-ghost" aria-label="保留切去半侧线框"></button></div>
+                </div>
+              </div>
+            </details>
+
+            <details class="group">
+              <summary>地层序 <small>Strata</small></summary>
+              <div class="group-body">
+                <div id="geo-strata-list"></div>
+                <div class="btn-row" style="margin-top:8px">
+                  <button type="button" class="btn mini" id="btn-geo-add-stratum">+ 新增地层</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="group">
+              <summary>构造事件 <small>Fold · Fault · Intrusion</small></summary>
+              <div class="group-body">
+                <div id="geo-events-list"></div>
+                <div class="btn-row" style="margin-top:8px;flex-wrap:wrap">
+                  <button type="button" class="btn mini" data-geo-add-ev="fold">+ 褶皱</button>
+                  <button type="button" class="btn mini" data-geo-add-ev="fault">+ 逆断层</button>
+                  <button type="button" class="btn mini" data-geo-add-ev="intrusion">+ 侵入体</button>
+                  <button type="button" class="btn mini" data-geo-add-ev="basin">+ 盆地</button>
+                </div>
+              </div>
+            </details>
+
+            <details class="group">
+              <summary>实测数据 <small>钻孔 CSV · GeoJSON</small></summary>
+              <div class="group-body">
+                <textarea class="geo-import-text" id="geo-import-text" spellcheck="false" placeholder="粘贴钻孔 CSV (id,lng,lat,collarElevation,layerId,topDepth,bottomDepth) 或地表断层 FeatureCollection GeoJSON"></textarea>
+                <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
+                  <button type="button" class="btn mini" id="btn-geo-import-bh">导入钻孔</button>
+                  <button type="button" class="btn mini" id="btn-geo-import-gj">导入 GeoJSON</button>
+                  <button type="button" class="btn mini danger" id="btn-geo-clear-src">清空钻孔</button>
+                </div>
+              </div>
+            </details>
+
+            <div class="field-label">导出 geology.json / 叙事片段</div>
+            <div class="geo-actions">
+              <button type="button" class="btn" id="btn-geo-copy">复制 geology.json</button>
+              <button type="button" class="btn" id="btn-geo-download">下载 geology.json</button>
+              <button type="button" class="btn" id="btn-geo-copy-story">复制 story.geology</button>
+              <button type="button" class="btn" id="btn-geo-paste">粘贴 geology.json</button>
+            </div>
+          </section>
+
           <!-- 预设 / 导出 -->
           <section class="sec" id="sec-preset">
             <div id="panel-actions">
@@ -398,7 +499,7 @@
               <button class="btn" id="btn-paste" title="从剪贴板导入 JSON">粘贴 JSON</button>
               <button class="btn danger" id="btn-reset" title="重置为 antique-default">重置</button>
             </div>
-            <p class="hint">默认加载 <code>antique-default</code>，改动自动存进 localStorage（<code>china-antique-maplibre-tuner-v1</code>）。</p>
+            <p class="hint">默认加载 <code>antique-default</code>，改动自动存进 localStorage（<code>mapstage-studio-v1</code>）。</p>
             <div class="btn-row">
               <button class="btn" id="btn-ref">参考图</button>
               <button class="btn" id="btn-ref-mode" data-mode="pip">对比模式：画中画</button>
@@ -430,7 +531,13 @@
   <script src="assets/tuner-util.js?v=20260929-split"></script>
   <script src="assets/tuner-params.js?v=20261024-night"></script>
   <script src="vendor/maplibre-contour.min.js"></script>
+  <script src="assets/mapstage-look.js"></script>
+  <script src="assets/tuner-isolate.js"></script>
+  <script src="assets/tuner-map.js"></script>
   <script src="assets/tuner-vector.js?v=20261024-baked"></script>
+  <script src="assets/mapstage-geology.js"></script>
+  <script src="assets/mapstage-geology-gl.js"></script>
+  <script src="assets/tuner-geology.js"></script>
   <script src="assets/tuner-app.js?v=20261024-baked"></script>
   <script src="assets/tuner-shell.js?v=20261020-studio"></script>
 </body>

@@ -18,23 +18,52 @@
 })(typeof window !== 'undefined' ? window : globalThis, function (root) {
   'use strict';
 
+  /** 轻量指纹：story + preset 原文，用于判断续拍旧帧是否来自同一份数据。 */
+  function fingerprint(text) {
+    text = String(text);
+    var h1 = 0xdeadbeef;
+    var h2 = 0x41c6ce57;
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 2654435761);
+      h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+  }
+
   var hosts = {
+    fingerprint: fingerprint,
     /** 作为 iframe 被父页面驱动。返回 detach()。 */
     listen: function (stage, opts) {
       opts = opts || {};
       var target = opts.target || root.parent;
       var info = opts.info || {};
+      var expectedOrigin = opts.origin && opts.origin !== '*' ? opts.origin : null;
+      var queue = Promise.resolve();
+      var detached = false;
       function post(msg) {
         msg.source = 'mapstage';
         if (target && target !== root) target.postMessage(msg, opts.origin || '*');
       }
       function onMessage(ev) {
+        if (detached || !ev) return;
+        if (target && target !== root && ev.source !== target) return;
+        if (expectedOrigin && ev.origin !== expectedOrigin) return;
         var d = ev.data;
         if (!d || d.source !== 'mapstage-host' || d.type !== 'seek') return;
-        stage.seek(Number(d.t) || 0).then(
-          function (t) { post({ type: 'seeked', id: d.id, t: t }); },
-          function (e) { post({ type: 'error', id: d.id, message: String(e && e.message || e) }); }
-        );
+        var id = d.id;
+        var reqT = Number(d.t) || 0;
+        queue = queue.then(function () {
+          if (detached) return;
+          return Promise.resolve().then(function () {
+            return stage.seek(reqT);
+          }).then(
+            function (t) { if (!detached) post({ type: 'seeked', id: id, t: t }); },
+            function (e) { if (!detached) post({ type: 'error', id: id, message: String(e && e.message || e) }); }
+          );
+        });
       }
       root.addEventListener('message', onMessage);
       post({
@@ -42,7 +71,10 @@
         duration: stage.duration, fps: stage.fps,
         width: info.width || root.innerWidth, height: info.height || root.innerHeight, hash: info.hash || null,
       });
-      return function detach() { root.removeEventListener('message', onMessage); };
+      return function detach() {
+        detached = true;
+        root.removeEventListener('message', onMessage);
+      };
     },
   };
 

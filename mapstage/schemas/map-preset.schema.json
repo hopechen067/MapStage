@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://skills.local/mapstage/schemas/map-preset.schema.json",
   "title": "MapStage preset",
+  "description": "Look layer (preset v3). `mapstage` is the v3 key; `maplibre` is the legacy alias the tuner still reads. One of the two is required.",
   "type": "object",
   "required": [
     "id",
@@ -21,7 +22,7 @@
     "version": {
       "type": "integer",
       "minimum": 1,
-      "description": "Current tuner export is 3"
+      "description": "Current Studio export is 3"
     },
     "savedAt": {
       "type": "string"
@@ -66,112 +67,13 @@
       },
       "additionalProperties": false
     },
+    "mapstage": {
+      "$ref": "#/$defs/lookConfig",
+      "description": "v3 look block (terrain, satellite, hillshade, water)"
+    },
     "maplibre": {
-      "type": "object",
-      "required": [
-        "backgroundColor",
-        "terrainExaggeration",
-        "satellite",
-        "hillshade"
-      ],
-      "properties": {
-        "backgroundColor": {
-          "type": "string"
-        },
-        "terrainExaggeration": {
-          "type": "number"
-        },
-        "satellite": {
-          "type": "object",
-          "properties": {
-            "opacity": {
-              "type": "number"
-            },
-            "saturation": {
-              "type": "number"
-            },
-            "contrast": {
-              "type": "number"
-            },
-            "brightnessMin": {
-              "type": "number"
-            },
-            "brightnessMax": {
-              "type": "number"
-            },
-            "hueRotate": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
-        },
-        "hillshade": {
-          "type": "object",
-          "properties": {
-            "exaggeration": {
-              "type": "number"
-            },
-            "illuminationDirection": {
-              "type": "number"
-            },
-            "shadowColor": {
-              "type": "string"
-            },
-            "highlightColor": {
-              "type": "string"
-            },
-            "accentColor": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": true
-        },
-        "water": {
-          "type": "object",
-          "properties": {
-            "lakeFill": {
-              "type": "string"
-            },
-            "lakeOutline": {
-              "type": "string"
-            },
-            "riverLevel3": {
-              "type": "string"
-            },
-            "riverLevel2": {
-              "type": "string"
-            },
-            "riverLevel1": {
-              "type": "string"
-            },
-            "highlightRiver": {
-              "type": "string"
-            },
-            "qilianRiver": {
-              "type": "string",
-              "description": "Legacy alias of highlightRiver"
-            },
-            "riverL3Width": {
-              "type": "number"
-            },
-            "riverL2Width": {
-              "type": "number"
-            },
-            "riverL1Width": {
-              "type": "number"
-            },
-            "highlightWidth": {
-              "type": "number"
-            },
-            "qilianWidth": {
-              "type": "number",
-              "description": "Legacy alias of highlightWidth"
-            }
-          },
-          "additionalProperties": true
-        }
-      },
-      "additionalProperties": true
+      "$ref": "#/$defs/lookConfig",
+      "description": "Legacy alias of mapstage still accepted on import"
     },
     "css": {
       "type": "object",
@@ -207,15 +109,32 @@
     "ui": {
       "type": "object",
       "properties": {
+        "skinId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Active vector skin id (AntiqueVectorPaint.SKINS)"
+        },
+        "skin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Legacy compatibility alias of skinId"
+        },
+        "basemapId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Active Studio basemap style id (MapStageLook.BASEMAP_STYLES), or null when customized"
+        },
         "showWater": {
           "type": "boolean"
         },
-        "showHighlight": {
+        "showRoads": {
           "type": "boolean"
-        },
-        "showQilian": {
-          "type": "boolean",
-          "description": "Legacy alias of showHighlight"
         },
         "showCities": {
           "type": "boolean"
@@ -225,14 +144,11 @@
         },
         "showRegionIsolate": {
           "type": "boolean",
-          "description": "Hide everything outside the selected region with a parchment fill (world polygon minus region holes). Default false."
+          "description": "Isolate selected region (terrain-island clip in flat mode, world-minus-holes mask in globe mode). Default false."
         },
         "regionIsolateId": {
           "type": "string",
           "description": "Region id from REGION_ISOLATE_DATA.regions, or custom after paste"
-        },
-        "showRiverLabels": {
-          "type": "boolean"
         },
         "refMode": {
           "type": "string",
@@ -241,12 +157,25 @@
             "split"
           ]
         },
-        "projection": {
+        "viewMode": {
           "type": "string",
           "enum": [
             "map",
             "globe"
           ]
+        },
+        "sceneId": {
+          "type": "string"
+        },
+        "lightingId": {
+          "type": "string"
+        },
+        "themeId": {
+          "type": "string"
+        },
+        "islandSideColor": {
+          "type": "string",
+          "description": "Hex color for terrain-island skirt tint"
         },
         "showSatellite": {
           "type": "boolean"
@@ -256,6 +185,70 @@
         },
         "showCssFilter": {
           "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "vector": {
+      "type": "object",
+      "description": "Vector basemap / elevation-relief / night-lights / custom paint settings",
+      "properties": {
+        "relief": {
+          "type": "boolean"
+        },
+        "reliefOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "contour": {
+          "type": "boolean"
+        },
+        "landcover": {
+          "type": "boolean"
+        },
+        "lights": {
+          "type": "boolean"
+        },
+        "nightRaster": {
+          "type": "boolean"
+        },
+        "paint": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          }
+        },
+        "elevStops": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "h",
+              "color"
+            ],
+            "properties": {
+              "h": {
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": true
@@ -274,8 +267,10 @@
         }
       },
       "additionalProperties": true
-    },
-    "mapstage": {
+    }
+  },
+  "$defs": {
+    "lookConfig": {
       "type": "object",
       "required": [
         "backgroundColor",
@@ -341,9 +336,6 @@
             "lakeFill": {
               "type": "string"
             },
-            "lakeOutline": {
-              "type": "string"
-            },
             "riverLevel3": {
               "type": "string"
             },
@@ -353,13 +345,6 @@
             "riverLevel1": {
               "type": "string"
             },
-            "highlightRiver": {
-              "type": "string"
-            },
-            "qilianRiver": {
-              "type": "string",
-              "description": "Legacy alias of highlightRiver"
-            },
             "riverL3Width": {
               "type": "number"
             },
@@ -368,35 +353,14 @@
             },
             "riverL1Width": {
               "type": "number"
-            },
-            "highlightWidth": {
-              "type": "number"
-            },
-            "qilianWidth": {
-              "type": "number",
-              "description": "Legacy alias of highlightWidth"
             }
           },
           "additionalProperties": true
         }
       },
-      "additionalProperties": true,
-      "description": "v3 name of the maplibre block"
-    },
-    "isolate": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "regionId": {
-          "type": "string"
-        }
-      },
       "additionalProperties": true
     }
   },
-  "description": "Look layer (preset v3). `mapstage` is the v3 key; `maplibre` is the legacy alias the tuner still reads and writes. One of the two is required.",
   "anyOf": [
     {
       "required": [

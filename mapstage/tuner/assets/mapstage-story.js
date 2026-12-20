@@ -6,13 +6,19 @@
  *
  * 纯函数部分（几何、镜头、校验、同屏计数）Node 可测：mapstage-story.test.mjs。
  * 地图部分依赖 window.maplibregl（5.6.0）、AntiqueVectorPaint（vector-paint.js）、AntiqueMapFx（map-fx.js）；
- * 用到底图样式（look.basemap）时还要 AntiqueTunerVector（tuner-vector.js），没加载就从同目录自动加载。
+ * 用到底图样式（look.basemap）时还要 MapStageLook（mapstage-look.js），没加载就从同目录自动加载。
  * Browser: window.MapStage   Node: module.exports
  */
 (function (root, factory) {
   var api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
-  if (root) root.MapStage = api;
+  if (root) {
+    if (root.MapStage && typeof root.MapStage === 'object') {
+      Object.assign(root.MapStage, api);
+    } else {
+      root.MapStage = api;
+    }
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
@@ -37,6 +43,7 @@
   var TIERS = ['capital', 'large', 'medium', 'small', 'pass', 'station', 'ordos'];
   var CARD_KINDS = ['place', 'name', 'stamp', 'pair', 'table', 'photo', 'telegram', 'doc'];
   var CONFIDENCE = ['A', 'B', 'C'];
+  var BASEMAP_IDS = ['natural', 'atlas', 'paper', 'ink', 'qinglv', 'nightlights', 'dusk'];
 
   // ── 几何（自 site/assets/stage-kit.js 迁入）──────────────
   function rad(d) { return (d * Math.PI) / 180; }
@@ -189,15 +196,32 @@
    * opts: { width, height, padding, pitch, bearing, maxZoom = 9 } → { center, zoom, pitch, bearing }
    */
   function fitCamera(points, opts) {
+    opts = opts || {};
     var w = opts.width;
     var h = opts.height;
     var pad = opts.padding || { left: 0, top: 0, right: 0, bottom: 0 };
     var maxZoom = opts.maxZoom != null ? opts.maxZoom : 9;
-    var L = pad.left, T = pad.top, R = w - pad.right, B = h - pad.bottom;
     var cam = { pitch: opts.pitch || 0, bearing: opts.bearing || 0 };
+    if (!Array.isArray(points) || !points.length) {
+      cam.center = [104, 35.5];
+      cam.zoom = Math.min(maxZoom, 4);
+      return cam;
+    }
     var b = bbox(points);
     cam.center = [unmercLng((mercX(b[0]) + mercX(b[2])) / 2), unmercLat((mercY(b[1]) + mercY(b[3])) / 2)];
+    if (!isFinite(cam.center[0]) || !isFinite(cam.center[1])) {
+      cam.center = [104, 35.5];
+      cam.zoom = Math.min(maxZoom, 4);
+      return cam;
+    }
     cam.zoom = Math.min(maxZoom, 3);
+    if (!isNum(w) || !isNum(h) || w <= 0 || h <= 0) {
+      return cam;
+    }
+    var L = pad.left || 0, T = pad.top || 0, R = w - (pad.right || 0), B = h - (pad.bottom || 0);
+    if (R <= L || B <= T) {
+      return cam;
+    }
 
     function extent() {
       var e = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
@@ -249,12 +273,24 @@
     return { left: p.left || 0, top: p.top || 0, right: p.right || 0, bottom: p.bottom || 0 };
   }
 
+  /** 沿最短角路径插值朝向，结果规约到 [-180, 180] */
+  function lerpBearing(a, b, t) {
+    var d = (b - a) % 360;
+    if (d > 180) d -= 360;
+    else if (d < -180) d += 360;
+    var r = (a + d * t) % 360;
+    if (r > 180) r -= 360;
+    else if (r < -180) r += 360;
+    return r === 0 ? 0 : r;
+  }
+
   /**
    * 镜头插值：shots = [{t, center, zoom, pitch, bearing, move?, push?, tilt?}]（t 为到位时刻，升序）。
    * 一句一动：关键帧之间 smoothstep，到位后停稳；push/tilt 让停稳段缓推。
+   * 可选 duration（秒，缺省读 shots.duration）用于最后一镜（含单镜头）的缓推区间 [last.t, duration]。
    */
-  function cameraAt(shots, time) {
-    if (!shots.length) return null;
+  function cameraAt(shots, time, duration) {
+    if (!shots || !shots.length) return null;
     if (time <= shots[0].t) return pick(shots[0], 0);
     for (var i = 1; i < shots.length; i++) {
       var a = shots[i - 1];
@@ -268,11 +304,16 @@
           center: [lerp(pa.center[0], b.center[0], k), lerp(pa.center[1], b.center[1], k)],
           zoom: lerp(pa.zoom, b.zoom, k),
           pitch: lerp(pa.pitch, b.pitch || 0, k),
-          bearing: lerp(pa.bearing, b.bearing || 0, k),
+          bearing: lerpBearing(pa.bearing, b.bearing || 0, k),
         };
       }
     }
-    return pick(shots[shots.length - 1], 1);
+    var last = shots[shots.length - 1];
+    var dur = duration != null ? duration : shots.duration;
+    if (isNum(dur) && dur > last.t) {
+      return pick(last, clamp01((time - last.t) / Math.max(0.001, dur - last.t)));
+    }
+    return pick(last, 1);
 
     function pick(s, holdT) {
       var h = smoothstep(holdT);
@@ -517,16 +558,44 @@
     }
     if (comp && comp.tenDash !== undefined && typeof comp.tenDash !== 'boolean') errs.push('compliance.tenDash：必须是 true / false');
 
+    // geology（可选三维地质块）
+    var geo = story.geology;
+    if (geo !== undefined && geo !== null) {
+      if (typeof geo !== 'object' || Array.isArray(geo)) {
+        errs.push('geology：必须是对象');
+      } else {
+        if (!geo.model && !geo.template) errs.push('geology：需要提供 model（路径或模型对象）或 template');
+        if (geo.model && typeof geo.model === 'object') {
+          var GeoApi = root && root.MapStageGeology;
+          if (!GeoApi && typeof module === 'object' && module.exports && typeof require === 'function') {
+            try { GeoApi = require('./mapstage-geology.js'); } catch (e) { GeoApi = null; }
+          }
+          if (GeoApi && typeof GeoApi.lintGeology === 'function') {
+            GeoApi.lintGeology(geo.model).forEach(function (m) { errs.push('geology.model：' + m); });
+          }
+        }
+        if (geo.keyframes !== undefined) {
+          if (!Array.isArray(geo.keyframes)) errs.push('geology.keyframes：必须是数组');
+          else geo.keyframes.forEach(function (kf, i) {
+            if (!kf || !isNum(kf.t) || kf.t < 0 || kf.t > dur) errs.push('geology.keyframes[' + i + ']：t 必须在 0..duration');
+            if (i > 0 && isNum(kf.t) && isNum(geo.keyframes[i - 1].t) && kf.t < geo.keyframes[i - 1].t) {
+              errs.push('geology.keyframes[' + i + ']：t 必须按升序排列');
+            }
+          });
+        }
+      }
+    }
+
     // look
     var look = story.look;
     if (look != null && (typeof look !== 'object' || Array.isArray(look))) errs.push('look 必须是对象');
     else if (look && look.basemap != null) {
-      var TV = tunerVector();
+      var L = lookApi();
+      var allowed = L && Array.isArray(L.BASEMAP_IDS) ? L.BASEMAP_IDS : BASEMAP_IDS;
       if (look.basemap === 'satellite') errs.push('look.basemap：叙事运行时没有卫星底图，去掉 basemap 即为默认皮肤外观');
       else if (typeof look.basemap !== 'string') errs.push('look.basemap 必须是字符串');
-      else if (TV && !TV.BASEMAP_STYLES.some(function (b) { return b.id === look.basemap; })) {
-        errs.push('look.basemap 不认识（' + look.basemap + '），可选：' +
-          TV.BASEMAP_STYLES.filter(function (b) { return !b.satellite; }).map(function (b) { return b.id; }).join(' / '));
+      else if (allowed.indexOf(look.basemap) < 0) {
+        errs.push('look.basemap 不认识（' + look.basemap + '），可选：' + allowed.join(' / '));
       }
     }
 
@@ -579,7 +648,6 @@
   // 夜景色阶的近黑海 1.45、水墨灰海 1.52、暗夜皮肤的海 1.59 → 浅色
   var TEN_DASH_INK = '#3b2e24';
   var TEN_DASH_LIGHT = '#e6d6ae';
-  var TEN_DASH_MIN_CONTRAST = 1.65;
 
   /** 加十段线图层（id 不含 boundary / admin，不触发「不画国界」自检）；默认隐藏，按镜头切换 */
   function addTenDash(map, opts) {
@@ -639,19 +707,43 @@
 
   // ── DOM / 地图 ───────────────────────────────────────────
   // 录制要求只取决于 t：所有样式一律不写 transition / animation
+  var LABEL_CSS =
+    '.ms-label{display:flex;align-items:center;gap:6px;font:600 15px/1 "Noto Serif SC",serif;color:#2b2118;' +
+    'text-shadow:0 0 3px #efe6d2,0 0 6px #efe6d2;white-space:nowrap;pointer-events:none}' +
+    '.ms-label i{width:8px;height:8px;border-radius:50%;background:#2b2118;box-shadow:0 0 0 2px #efe6d2;flex:none}' +
+    // 七级地点样式：都城 / 重镇 / 县城 / 小城 / 关隘 / 驿站 / 王庭，字号与记号各自可辨
+    '.ms-label[data-tier=capital]{font-size:20px;font-weight:900;letter-spacing:.06em}' +
+    '.ms-label[data-tier=capital] i{width:12px;height:12px;border-radius:2px;box-shadow:0 0 0 2px #efe6d2,0 0 0 3.5px #2b2118}' +
+    '.ms-label[data-tier=large]{font-size:17px;font-weight:700}' +
+    '.ms-label[data-tier=large] i{width:10px;height:10px;border-radius:50%}' +
+    '.ms-label[data-tier=medium]{font-size:15px;font-weight:600}' +
+    '.ms-label[data-tier=medium] i{width:8px;height:8px;border-radius:50%}' +
+    '.ms-label[data-tier=small]{font-size:13px;font-weight:500}' +
+    '.ms-label[data-tier=small] i{width:7px;height:7px;border-radius:50%;background:#efe6d2;border:2px solid #2b2118;box-sizing:border-box}' +
+    '.ms-label[data-tier=pass]{font-size:14px;font-weight:700}' +
+    '.ms-label[data-tier=pass] i{width:9px;height:9px;border-radius:1px;transform:rotate(45deg)}' +
+    '.ms-label[data-tier=station]{font-size:12px;font-weight:500}' +
+    '.ms-label[data-tier=station] i{width:6px;height:6px;border-radius:1px}' +
+    '.ms-label[data-tier=ordos]{font-size:16px;font-weight:700;font-style:italic}' +
+    '.ms-label[data-tier=ordos] i{width:0;height:0;border-radius:0;background:transparent;box-shadow:none;' +
+    'border-left:5.5px solid transparent;border-right:5.5px solid transparent;border-bottom:10px solid #2b2118;filter:drop-shadow(0 0 2px #efe6d2)}' +
+    '.ms-label[data-state=active]{color:#8f1d16}.ms-label[data-state=active] b{font-size:1.12em}' +
+    '.ms-label[data-state=active] i{background:#c0272d;width:12px;height:12px}' +
+    '.ms-label[data-tier=capital][data-state=active] i{box-shadow:0 0 0 2px #efe6d2,0 0 0 3.5px #c0272d}' +
+    '.ms-label[data-tier=small][data-state=active] i{background:#efe6d2;border-color:#c0272d;width:9px;height:9px}' +
+    '.ms-label[data-tier=ordos][data-state=active] i{width:0;height:0;background:transparent;border-bottom-color:#c0272d}' +
+    '.ms-label[data-state=dim]{color:#7d6f5d}.ms-label[data-state=dim] i{background:#9a8b76}' +
+    '.ms-label[data-tier=capital][data-state=dim] i{box-shadow:0 0 0 2px #efe6d2,0 0 0 3.5px #9a8b76}' +
+    '.ms-label[data-tier=small][data-state=dim] i{background:#efe6d2;border-color:#9a8b76}' +
+    '.ms-label[data-tier=ordos][data-state=dim] i{background:transparent;border-bottom-color:#9a8b76}' +
+    '.ms-label[data-approx] b::after{content:"（约）";font-weight:400;font-size:.8em}' +
+    '.ms-label[data-side=left]{flex-direction:row-reverse}';
+
   var CSS =
     '.ms-root{overflow:hidden;--ms-u:1px}' +
     '.ms-map{position:absolute;inset:0}' +
     '.ms-cards{position:absolute;inset:0;pointer-events:none;z-index:5;font-family:"Noto Serif SC",serif}' +
-    '.ms-label{display:flex;align-items:center;gap:6px;font:600 15px/1 "Noto Serif SC",serif;color:#2b2118;' +
-    'text-shadow:0 0 3px #efe6d2,0 0 6px #efe6d2;white-space:nowrap;pointer-events:none}' +
-    '.ms-label i{width:9px;height:9px;border-radius:50%;background:#2b2118;box-shadow:0 0 0 2px #efe6d2;flex:none}' +
-    '.ms-label[data-tier=capital]{font-size:18px}.ms-label[data-tier=capital] i{width:11px;height:11px;border-radius:2px}' +
-    '.ms-label[data-tier=pass] i{border-radius:2px;transform:rotate(45deg)}' +
-    '.ms-label[data-state=active]{color:#8f1d16;font-size:1.12em}.ms-label[data-state=active] i{background:#c0272d;width:12px;height:12px}' +
-    '.ms-label[data-state=dim]{color:#7d6f5d}.ms-label[data-state=dim] i{background:#9a8b76}' +
-    '.ms-label[data-approx] b::after{content:"（约）";font-weight:400;font-size:.8em}' +
-    '.ms-label[data-side=left]{flex-direction:row-reverse}' +
+    LABEL_CSS +
     '.ms-head{width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:16px solid currentColor;filter:drop-shadow(0 0 2px #efe6d2)}' +
     '.ms-head[data-role=reaction]{border-left-width:6px;border-right-width:6px;border-bottom-width:12px}' +
     // 字卡：不透明底，压缩后不糊
@@ -704,24 +796,37 @@
     document.head.appendChild(s);
   }
 
-  function findSkin(id) {
-    var VP = root.AntiqueVectorPaint;
-    return VP.SKINS.filter(function (s) { return s.id === id; })[0] || VP.SKINS[0];
-  }
-
-  // ── 底图样式（look.basemap = Studio「底图样式」的 id）────────
-  // 样式表与写参数的逻辑只在 tuner-vector.js 一处（BASEMAP_STYLES / applyBasemapParams），这里只做映射
-  function tunerVector() {
-    if (root && root.AntiqueTunerVector) return root.AntiqueTunerVector;
-    if (typeof module === 'object' && module.exports && typeof require === 'function') return require('./tuner-vector.js');
+  // ── 底图样式与外观（委派给纯模块 mapstage-look.js / MapStageLook）────
+  function lookApi() {
+    if (root && root.MapStageLook) return root.MapStageLook;
+    if (typeof module === 'object' && module.exports && typeof require === 'function') {
+      return require('./mapstage-look.js');
+    }
     return null;
   }
 
-  var HILLSHADE_KEYS = ['exaggeration', 'shadowColor', 'highlightColor', 'accentColor'];
-  var VECTOR_KEYS = ['relief', 'reliefOpacity', 'elevStops', 'landcover', 'lights', 'nightRaster', 'paint'];
+  function vectorPaint() {
+    if (root && (root.AntiqueVectorPaint || root.MapStageVectorPaint)) {
+      return root.AntiqueVectorPaint || root.MapStageVectorPaint;
+    }
+    if (typeof module === 'object' && module.exports && typeof require === 'function') {
+      return require('./vector-paint.js');
+    }
+    return null;
+  }
 
-  /** 这份 preset / story 是否用到底图样式（决定要不要加载 tuner-vector.js） */
+  function findSkin(id) {
+    var L = lookApi();
+    var VP = vectorPaint();
+    if (L && typeof L.findSkin === 'function') return L.findSkin(VP, id);
+    if (!VP || !Array.isArray(VP.SKINS)) return null;
+    return VP.SKINS.filter(function (s) { return s.id === id; })[0] || VP.SKINS[0] || null;
+  }
+
+  /** 这份 preset / story 是否用到底图样式（决定要不要加载 mapstage-look.js） */
   function wantsBasemap(preset, story) {
+    var L = lookApi();
+    if (L && typeof L.wantsBasemap === 'function') return L.wantsBasemap(preset, story);
     var look = (story && story.look) || {};
     var ui = (preset && preset.ui) || {};
     var v = preset && preset.vector;
@@ -729,209 +834,85 @@
       (v && (v.relief || v.lights || v.nightRaster)));
   }
 
-  /**
-   * preset + story → 叙事运行时的外观（纯函数）。
-   * 底图来源：story.look.basemap > preset.ui.basemapId；没有底图但 preset.vector 开了海拔设色 / 灯光（Studio 里改过色阶）
-   * 就照 preset.vector 原样画。都没有 → basemap: null，保持原来的皮肤外观（不碰 relief / 山影）。
-   * 叙事运行时没有卫星栅格：'satellite' 一律按原外观处理。
-   */
-  function resolveLook(preset, story, TV) {
-    preset = preset || {};
-    var look = (story && story.look) || {};
-    var ui = preset.ui || {};
-    var pv = preset.vector || null;
-    var id = look.basemap || ui.basemapId || null;
-    if (id === 'satellite') id = null;
-    var fromPreset = !!pv && (!look.basemap || look.basemap === ui.basemapId);
-    var custom = !id && !!pv && !!(pv.relief || pv.lights || pv.nightRaster);
-    if (!id && !custom) {
-      return { basemap: null, skinId: ui.skinId || look.skin || 'parchment' };
+  function resolveLook(preset, story, customProvider) {
+    var L = lookApi();
+    if (L && typeof L.resolveLook === 'function') return L.resolveLook(preset, story, customProvider);
+    if (!wantsBasemap(preset, story)) {
+      var ui = (preset && preset.ui) || {};
+      var look = (story && story.look) || {};
+      return { basemap: null, skinId: ui.skinId || ui.skin || look.skin || 'parchment' };
     }
-    TV = TV || tunerVector();
-    if (!TV) throw new Error('look.basemap 需要 tuner-vector.js（AntiqueTunerVector）');
-    // 在一份草稿 params 上跑 Studio 同款 applyBasemapParams，再叠上 preset 里的实际值
-    var p = { vector: {}, ui: {}, maplibre: { satellite: {}, hillshade: {} } };
-    var style = null;
-    if (id) {
-      style = TV.applyBasemapParams(p, id);
-      if (!style) throw new Error('look.basemap 不认识：' + id);
-    }
-    if (fromPreset || custom) {
-      VECTOR_KEYS.forEach(function (k) { if (pv[k] !== undefined) p.vector[k] = pv[k]; });
-      var hs = (preset.maplibre && preset.maplibre.hillshade) || {};
-      HILLSHADE_KEYS.forEach(function (k) { if (hs[k] != null) p.maplibre.hillshade[k] = hs[k]; });
-      if (typeof ui.showWater === 'boolean') p.ui.showWater = ui.showWater;
-    }
-    var skinId = look.basemap
-      ? look.skin || (fromPreset && ui.skinId) || style.skinId
-      : ui.skinId || look.skin || (style && style.skinId) || 'parchment';
-    var v = p.vector;
-    var hsOut = {};
-    HILLSHADE_KEYS.forEach(function (k) { if (p.maplibre.hillshade[k] != null) hsOut[k] = p.maplibre.hillshade[k]; });
-    var out = {
-      basemap: id,
-      skinId: skinId,
-      paint: v.paint || null,
-      relief: !!v.relief,
-      reliefOpacity: v.reliefOpacity != null ? v.reliefOpacity : 1,
-      elevStops: v.elevStops || null,
-      hillshade: Object.keys(hsOut).length ? hsOut : null,
-      landcover: !!v.landcover,
-      water: p.ui.showWater !== false,
-      lights: !!v.lights,
-      nightRaster: !!v.nightRaster,
-    };
-    // 暗底：按十段线底下实际的海面颜色判断（不看皮肤 id：夜景配别的皮肤，海面照样近黑）
-    out.sea = seaColor(out);
-    out.dark = contrastRatio(TEN_DASH_INK, out.sea) < TEN_DASH_MIN_CONTRAST;
-    return out;
+    throw new Error('look.basemap 需要 mapstage-look.js（MapStageLook）');
   }
 
-  function vectorPaint() {
-    if (root && root.AntiqueVectorPaint) return root.AntiqueVectorPaint;
-    if (typeof module === 'object' && module.exports && typeof require === 'function') return require('./vector-paint.js');
-    return null;
-  }
-
-  /** 十段线（在海上）底下实际看到的颜色：画水系 → 海洋水面色；不画水系但开了海拔设色 → 色阶海面段；都没有 → 底色 */
-  function seaColor(look) {
-    var VP = vectorPaint();
-    var paint = VP.normalizePaint(look.paint || findSkinIn(VP, look.skinId).paint);
-    if (look.water) return paint.waterOcean || paint.water;
-    if (look.relief) {
-      var stops = look.elevStops || VP.DEFAULT_ELEVATION_STOPS;
-      var sea = stops.filter(function (s) { return s.h < 0; });
-      if (!sea.length) sea = stops.filter(function (s) { return s.h <= 0; });
-      if (sea.length) {
-        // 海面各段的平均亮度：十段线大多压在几千米深的海上
-        var y = sea.reduce(function (a, s) { return a + luminance(s.color); }, 0) / sea.length;
-        return greyOf(y);
-      }
-    }
-    return paint.background;
-  }
-
-  function findSkinIn(VP, id) {
-    return VP.SKINS.filter(function (s) { return s.id === id; })[0] || VP.SKINS[0];
-  }
-
-  /** WCAG 相对亮度 */
-  function luminance(hex) {
-    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(hex));
-    if (!m) return 0;
-    var c = [m[1], m[2], m[3]].map(function (h) {
-      var x = parseInt(h, 16) / 255;
-      return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
-    });
-    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  }
-
-  /** 相对亮度 → 同亮度的灰（只用来回传 sea，便于检查） */
-  function greyOf(y) {
-    var x = y <= 0.0031308 ? y * 12.92 : 1.055 * Math.pow(y, 1 / 2.4) - 0.055;
-    var h = Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16);
-    if (h.length < 2) h = '0' + h;
-    return '#' + h + h + h;
+  function luminance(color) {
+    var L = lookApi();
+    if (!L || typeof L.luminance !== 'function') throw new Error('luminance 需要 mapstage-look.js（MapStageLook）');
+    return L.luminance(color);
   }
 
   function contrastRatio(a, b) {
-    var la = luminance(a);
-    var lb = luminance(b);
-    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    var L = lookApi();
+    if (!L || typeof L.contrastRatio !== 'function') throw new Error('contrastRatio 需要 mapstage-look.js（MapStageLook）');
+    return L.contrastRatio(a, b);
   }
 
-  /** 夜光配置 → 数据源（同步）。等经纬全球图要在浏览器里重投影（见 prepareNight），这里返回 null */
-  function nightSpec(input, base, TV) {
-    TV = TV || tunerVector();
-    var cfg = TV.resolveNightConfig(input);
-    if (!cfg) return null;
-    if (cfg.tiles.length) return TV.nightSourceSpec(cfg);
-    if (!cfg.bounds) return null;
-    base = base || SCRIPT_DIR;
-    return TV.nightSourceSpec(cfg, base ? new URL(cfg.image, base).href : cfg.image);
+  function tenDashColor(lookOrDark) {
+    var L = lookApi();
+    if (L && typeof L.tenDashColor === 'function') return L.tenDashColor(lookOrDark);
+    if (typeof lookOrDark === 'boolean') return lookOrDark ? TEN_DASH_LIGHT : TEN_DASH_INK;
+    if (lookOrDark && typeof lookOrDark === 'object' && lookOrDark.dark) return TEN_DASH_LIGHT;
+    return TEN_DASH_INK;
   }
 
-  /**
-   * 把 resolveLook 的结果写进 VP.buildStyle 出来的 style（纯函数，就地改）。
-   * opts.night = 夜光数据源（nightSpec / prepareNight 的结果），null = 不画夜光栅格（矢量灯光照画）。
-   */
+  function nightSpec(input, base) {
+    var L = lookApi();
+    if (!L || typeof L.nightSpec !== 'function') throw new Error('nightSpec 需要 mapstage-look.js（MapStageLook）');
+    return L.nightSpec(input, base || SCRIPT_DIR);
+  }
+
   function applyLookToStyle(style, look, opts) {
-    opts = opts || {};
     if (!look || (!look.basemap && !look.relief && !look.lights && !look.nightRaster)) return style;
-    var VP = opts.VP || root.AntiqueVectorPaint;
-    var TV = opts.TV || tunerVector();
-    var hide = {};
-    if (!look.landcover) VP.LANDCOVER_NATIVE_IDS.concat(['vl-building']).forEach(function (id) { hide[id] = true; });
-    if (!look.water) VP.overlayParts({ groups: ['water'] }).ids.water.forEach(function (id) { hide[id] = true; });
-    style.layers.forEach(function (l) {
-      if (hide[l.id]) { l.layout = l.layout || {}; l.layout.visibility = 'none'; }
-      if (l.id === 'vl-relief') {
-        l.layout = l.layout || {};
-        l.layout.visibility = look.relief ? 'visible' : 'none';
-        l.paint['color-relief-color'] = VP.elevationColorExpr(look.elevStops || VP.DEFAULT_ELEVATION_STOPS);
-        l.paint['color-relief-opacity'] = look.reliefOpacity;
-      }
-      if (l.id === 'vl-hillshade' && look.hillshade) {
-        var h = look.hillshade;
-        if (h.exaggeration != null) l.paint['hillshade-exaggeration'] = Math.min(1, Math.max(0, +h.exaggeration || 0));
-        if (h.shadowColor) l.paint['hillshade-shadow-color'] = h.shadowColor;
-        if (h.highlightColor) l.paint['hillshade-highlight-color'] = h.highlightColor;
-        if (h.accentColor) l.paint['hillshade-accent-color'] = h.accentColor;
-      }
-    });
-    var night = look.nightRaster ? opts.night || null : null;
-    if (night) {
-      // 夜光栅格：山影之上（不被山影压暗）、水路之下
-      style.sources[TV.NIGHT_SOURCE_ID] = night;
-      var at = style.layers.map(function (l) { return l.id; }).indexOf('vl-hillshade');
-      style.layers.splice(at >= 0 ? at + 1 : style.layers.length, 0, TV.nightLayerSpec(true));
-    }
-    if (look.lights) {
-      TV.lightsParts(VP, { vector: { lights: true, nightRaster: !!night } }).layers.forEach(function (l) { style.layers.push(l); });
-    }
-    return style;
+    var L = lookApi();
+    if (!L || typeof L.applyLookToStyle !== 'function') throw new Error('applyLookToStyle 需要 mapstage-look.js（MapStageLook）');
+    return L.applyLookToStyle(style, look, opts);
   }
 
-  /**
-   * 浏览器：建图前把夜光数据源准备好。图片源先整张载完（等经纬图顺带重投影），
-   * 首帧 seek 时夜光已就位，不会出现「先暗后亮」的闪帧。失败 → null（只剩矢量灯光，逐帧仍确定）。
-   */
   function prepareNight(input, base) {
-    var TV = tunerVector();
-    var cfg = TV.resolveNightConfig(input);
-    if (!cfg) return Promise.resolve(null);
-    if (cfg.tiles.length) return Promise.resolve(TV.nightSourceSpec(cfg));
-    var url = new URL(cfg.image, base).href;
-    return new Promise(function (resolve) {
-      var img = new root.Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = function () {
-        try {
-          resolve(TV.nightSourceSpec(cfg, cfg.bounds ? url : TV.equirectToMercator(img, root.document)));
-        } catch (e) {
-          root.console.warn('[mapstage] 夜光图重投影失败', e);
-          resolve(null);
-        }
-      };
-      img.onerror = function () { root.console.warn('[mapstage] 夜光图加载失败：' + url); resolve(null); };
-      img.src = url;
-    });
+    var L = lookApi();
+    if (!L || typeof L.prepareNight !== 'function') return Promise.resolve(null);
+    return L.prepareNight(input, base || SCRIPT_DIR);
   }
 
+  var inflightScripts = {};
   function loadScript(src) {
-    return new Promise(function (resolve, reject) {
-      var s = document.createElement('script');
+    if (inflightScripts[src]) return inflightScripts[src];
+    var doc = (root && root.document) || document;
+    var settled = false;
+    var p = new Promise(function (resolve, reject) {
+      var s = doc.createElement('script');
       s.src = src;
-      s.onload = function () { resolve(); };
-      s.onerror = function () { reject(new Error('加载失败：' + src)); };
-      document.head.appendChild(s);
+      s.onload = function () {
+        settled = true;
+        delete inflightScripts[src];
+        resolve();
+      };
+      s.onerror = function () {
+        settled = true;
+        delete inflightScripts[src];
+        if (s.parentNode) s.parentNode.removeChild(s);
+        reject(new Error('加载失败：' + src));
+      };
+      doc.head.appendChild(s);
     });
+    if (!settled) inflightScripts[src] = p;
+    return p;
   }
 
   /** 合规底图：删境界线图层、不加雾；preset 里的 vignetteStrength 在录制路径一律不使用 */
   function buildStyle(opts) {
     opts = opts || {};
-    var VP = root.AntiqueVectorPaint;
+    var VP = vectorPaint();
     var look = opts.look;
     var night = opts.night;
     // 简写：buildStyle({ basemap: 'qinglv' })，皮肤取底图配套的（skin 可覆盖）；夜光只支持同步可得的源
@@ -971,7 +952,7 @@
 
   function resolveShots(story, map, sitesById, routesById, size) {
     var pad = safePadding(size.w, size.h, story.safeArea);
-    return (story.shots || []).map(function (s) {
+    var resolved = (story.shots || []).map(function (s) {
       var out = { t: s.t, move: s.move, push: s.push, tilt: s.tilt };
       var pitch = s.pitch != null ? s.pitch : 40;
       var bearing = s.bearing || 0;
@@ -997,6 +978,10 @@
       out.bearing = bearing;
       return out;
     });
+    if (isNum(story.duration)) {
+      Object.defineProperty(resolved, 'duration', { value: story.duration, configurable: true });
+    }
+    return resolved;
   }
 
   function lineFeature(coords) {
@@ -1042,6 +1027,7 @@
       head = new root.maplibregl.Marker({ element: headEl, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat(coords[0]).addTo(map);
     }
     var shown = null;
+    var lastP = 0;
     return {
       id: route.id,
       render: function (t) {
@@ -1055,15 +1041,26 @@
           });
           shown = { vis: vis, ghost: ghostVis };
         }
+        if (!vis) {
+          if (lastP !== 0) {
+            map.getSource(id + '-prog').setData(lineFeature(coords.slice(0, 1)));
+            lastP = 0;
+          }
+          if (head) headEl.style.visibility = 'hidden';
+          return;
+        }
         var p;
         if (rs.static) p = 1;
         else p = route.draw ? clamp01((t - route.draw[0]) / (route.draw[1] - route.draw[0])) : 1;
-        var s = sliceRoute(coords, p);
-        map.getSource(id + '-prog').setData(lineFeature(s.line));
+        if (lastP !== p) {
+          var s = sliceRoute(coords, p);
+          map.getSource(id + '-prog').setData(lineFeature(s.line));
+          if (head) head.setLngLat(s.head).setRotation(s.bearing);
+          lastP = p;
+        }
         if (head) {
-          head.setLngLat(s.head).setRotation(s.bearing);
           // 头部箭头只在行进中出现；画完后线留着，箭头收起
-          headEl.style.visibility = vis && p > 0 && p < 1 ? 'visible' : 'hidden';
+          headEl.style.visibility = p > 0 && p < 1 ? 'visible' : 'hidden';
         }
       },
     };
@@ -1181,28 +1178,52 @@
   function mount(el, opts) {
     opts = opts || {};
     var base = opts.assetBase || SCRIPT_DIR || (typeof location !== 'undefined' ? location.href : 'http://localhost/');
-    var needTV = wantsBasemap(opts.preset, opts.story);
+    var needLook = wantsBasemap(opts.preset, opts.story);
+    var needGeo = !!(opts.story && opts.story.geology);
     var nightCredit = '';
+    var resolvedGeoModel = null;
     return Promise.resolve().then(function () {
-      if (!needTV || root.AntiqueTunerVector) return;
-      return loadScript(new URL('assets/tuner-vector.js', base).href);
+      if (!needLook || lookApi()) return;
+      return loadScript(new URL('assets/mapstage-look.js', base).href);
     }).then(function () {
-      if (!needTV) return null;
+      if (!needGeo) return;
+      var chain = Promise.resolve();
+      if (!root.MapStageGeology) chain = chain.then(function () { return loadScript(new URL('assets/mapstage-geology.js', base).href); });
+      if (!root.MapStageGeologyGL) chain = chain.then(function () { return loadScript(new URL('assets/mapstage-geology-gl.js', base).href); });
+      return chain;
+    }).then(function () {
+      if (!needGeo) return;
+      var g = opts.story.geology;
+      if (g.model && typeof g.model === 'object') {
+        resolvedGeoModel = g.model;
+      } else if (typeof g.model === 'string') {
+        var modelUrl = new URL(g.model, opts.storyUrl || (typeof location !== 'undefined' ? location.href : base)).href;
+        return fetch(modelUrl).then(function (r) {
+          if (!r.ok) throw new Error('加载地质模型失败 HTTP ' + r.status + ': ' + modelUrl);
+          return r.json();
+        }).then(function (data) { resolvedGeoModel = data; });
+      } else if (g.template && root.MapStageGeology) {
+        resolvedGeoModel = root.MapStageGeology.getTemplate(g.template);
+        if (!resolvedGeoModel) throw new Error('未知地质模板：' + g.template);
+      }
+    }).then(function () {
+      if (!needLook) return null;
       validateStory(opts.story);
       if (!resolveLook(opts.preset, opts.story).nightRaster) return null;
       var sl = opts.story.look || {};
       var cfg = opts.nightLights !== undefined ? opts.nightLights
         : sl.nightLights !== undefined ? sl.nightLights
           : root.MAP_TILE_CONFIG && root.MAP_TILE_CONFIG.nightLights;
-      var nc = tunerVector().resolveNightConfig(cfg);
+      var nc = lookApi().resolveNightConfig(cfg);
       nightCredit = nc && nc.attribution ? '夜光：' + nc.attribution : '';
       return prepareNight(cfg, base);
     }).then(function (night) {
       var story = opts.story;
       validateStory(story);
       if (typeof el === 'string') el = document.getElementById(el);
-      var VP = root.AntiqueVectorPaint;
-      var Fx = root.AntiqueMapFx;
+      if (!el) throw new Error('MapStage.mount 找不到容器元素');
+      var VP = vectorPaint();
+      var Fx = root.AntiqueMapFx || root.MapStageFx;
       if (!root.maplibregl || !VP || !Fx) throw new Error('MapStage.mount 需要先加载 maplibre-gl 5.6.0、vector-paint.js 与 map-fx.js');
       ensureCss();
 
@@ -1215,9 +1236,10 @@
       var look = preset.mapstage || preset.maplibre;
       var terrainEx = look && look.terrainExaggeration;
       var cam0 = preset.camera || {};
+      var styleObj = buildStyle({ skin: skinId, look: lookCfg, night: night, terrain: (story.look && story.look.terrain != null ? story.look.terrain : terrainEx), assetBase: opts.assetBase });
 
       el.classList.add('ms-root');
-      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      if (typeof getComputedStyle === 'function' && getComputedStyle(el).position === 'static') el.style.position = 'relative';
       var mapEl = document.createElement('div');
       mapEl.className = 'ms-map';
       el.appendChild(mapEl);
@@ -1227,44 +1249,96 @@
       var size = { w: el.clientWidth, h: el.clientHeight };
       el.style.setProperty('--ms-u', size.w / 1920 + 'px');
 
+      var cleaned = false;
+      var destroyed = false;
+      var seekGen = 0;
+      var map = null;
+      function removeEl(node) {
+        if (!node) return;
+        if (typeof node.remove === 'function') node.remove();
+        else if (node.parentNode) node.parentNode.removeChild(node);
+      }
+      function cleanup() {
+        if (cleaned) return;
+        cleaned = true;
+        destroyed = true;
+        seekGen++;
+        try { if (map) map.remove(); } catch (e) { /* ignore */ }
+        el.classList.remove('ms-root');
+        removeEl(mapEl);
+        removeEl(cardLayer);
+      }
+
       var sites = story.sites || [];
       var sitesById = indexById(sites);
       var routesById = indexById(story.routes);
 
-      var map = new root.maplibregl.Map({
-        container: mapEl,
-        canvasContextAttributes: opts.preserve ? { preserveDrawingBuffer: true } : undefined,
-        style: buildStyle({ skin: skinId, look: lookCfg, night: night, terrain: (story.look && story.look.terrain != null ? story.look.terrain : terrainEx), assetBase: opts.assetBase }),
-        center: cam0.center || [104, 35.5],
-        zoom: cam0.zoom != null ? cam0.zoom : 4,
-        pitch: cam0.pitch || 0,
-        bearing: cam0.bearing || 0,
-        maxPitch: 80,
-        interactive: opts.interactive === true,
-        // 夜光图（image 源）不带署名字段，GeoNames CC BY 署名挂在这里
-        attributionControl: night && nightCredit ? { compact: true, customAttribution: nightCredit } : { compact: true },
-        fadeDuration: 0,
-      });
+      try {
+        map = new root.maplibregl.Map({
+          container: mapEl,
+          canvasContextAttributes: opts.preserve ? { preserveDrawingBuffer: true } : undefined,
+          style: styleObj,
+          center: cam0.center || [104, 35.5],
+          zoom: cam0.zoom != null ? cam0.zoom : 4,
+          pitch: cam0.pitch || 0,
+          bearing: cam0.bearing || 0,
+          maxPitch: 80,
+          interactive: opts.interactive === true,
+          // 夜光图（image 源）不带署名字段，GeoNames CC BY 署名挂在这里
+          attributionControl: night && nightCredit ? { compact: true, customAttribution: nightCredit } : { compact: true },
+          fadeDuration: 0,
+        });
+      } catch (e) {
+        cleanup();
+        throw e;
+      }
 
       return new Promise(function (resolve, reject) {
-        map.once('error', function () { /* 瓦片错误不阻塞 load；idle 超时会告警 */ });
-        map.once('load', function () {
+        var settled = false;
+        function fail(err) {
+          if (settled) return;
+          settled = true;
+          if (typeof map.off === 'function') {
+            map.off('error', onError);
+            map.off('load', onLoad);
+          }
+          cleanup();
+          reject(err);
+        }
+        function onError(ev) {
+          // 瓦片 / 数据源错误不阻塞 load（idle 超时会告警）；致命样式加载错误直接失败并清理
+          if (ev && (ev.sourceId || ev.tile)) return;
+          if (map.style && map.style._loaded) return;
+          var err = (ev && ev.error) || (ev instanceof Error ? ev : new Error('地图样式加载失败'));
+          fail(err);
+        }
+        function onLoad() {
+          if (settled) return;
+          if (typeof map.off === 'function') map.off('error', onError);
           try {
             applyGrade(mapEl, skin, presetCss);
             var shots = resolveShots(story, map, sitesById, routesById, size);
             // 十段线在路线之下，只在 compliance.full 时段显示
             var tenDash = !(story.compliance && story.compliance.tenDash === false);
             // 暗底（夜景 / 暗夜）上深色十段线看不见，换浅色
-            if (tenDash) addTenDash(map, lookCfg.dark ? { color: TEN_DASH_LIGHT } : null);
+            if (tenDash) addTenDash(map, { color: tenDashColor(lookCfg) });
             var routes = (story.routes || []).filter(function (r) { return r.role !== 'callout'; })
               .map(function (r) { return mountRoute(map, r, sitesById, story.duration); });
             var labels = sites.map(function (s) { return mountLabel(map, s); });
             var cards = (story.cards || []).map(function (c) { return mountCard(cardLayer, c); });
+            var geoCtrl = null;
+            if (resolvedGeoModel && root.MapStageGeology && root.MapStageGeologyGL) {
+              geoCtrl = root.MapStageGeologyGL.attach(map, resolvedGeoModel, {
+                timeline: story.geology,
+                state: root.MapStageGeology.geologyAt(story.geology, 0, root.MapStageGeology.compileModel(resolvedGeoModel)),
+              });
+            }
 
             function render(t) {
               t = Math.max(0, Math.min(story.duration, t));
-              if (shots.length) map.jumpTo(Fx.cameraToOpts(cameraAt(shots, t)));
+              if (shots.length) map.jumpTo(Fx.cameraToOpts(cameraAt(shots, t, story.duration)));
               if (tenDash) setTenDashVisible(map, inFull(story, t));
+              if (geoCtrl) geoCtrl.renderAt(t);
               routes.forEach(function (r) { r.render(t); });
               var st = labelStates(story, t);
               labels.forEach(function (l) { l.el.setAttribute('data-state', st[l.id]); });
@@ -1277,8 +1351,10 @@
             }
 
             var cardsReady = Promise.all(cards.map(function (c) { return c.ready; }).filter(Boolean));
+            var seekChain = Promise.resolve();
 
-            function seek(t) {
+            function runSeek(t, gen) {
+              if (destroyed) return Promise.reject(new Error('stage 已销毁'));
               // line-dasharray 等 cross-fade 属性看 zoomHistory：从上方还是下方越过整数级，虚线比例不同（帧结果依赖历史）。
               // 每次 seek 重置，让它只由本帧 zoom 决定
               if (map.style && map.style.zoomHistory) map.style.zoomHistory.first = true;
@@ -1289,6 +1365,7 @@
               var tt = render(t);
               return Fx.waitIdle(map, { force: true, timeoutMs: opts.timeoutMs || 12000 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // MapLibre 在有地形时按深度图给 Marker 定遮挡透明度，且 100 ms 内只更新一次：
                   // 上一帧的节流还没过，这一帧的透明度就会沿用上一帧的值（帧结果依赖历史）。idle 后强制刷一遍。
                   // 位置同理：地形瓦片最后落地后再按最终高程重投影一次，免得带着亚像素偏差
@@ -1300,10 +1377,12 @@
                   return cardsReady;
                 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // 夜光图已在建图前预载；这里兜底确认数据源已就位，否则首帧会拍到「还没有夜光」的一帧
-                  if (night) return waitSource(map, tunerVector().NIGHT_SOURCE_ID, opts.timeoutMs || 12000);
+                  if (night) return waitSource(map, lookApi().NIGHT_SOURCE_ID, opts.timeoutMs || 12000);
                 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // 夜景光晕（heatmap）贴在地形上时，第一次到某个机位会晚一帧才画对（idle 时还是旧的）；
                   // 再画一帧等 idle，结果与重访时逐像素一致（verify-story-night.mjs）
                   if (!lookCfg.lights) return;
@@ -1311,11 +1390,21 @@
                   return Fx.waitIdle(map, { force: true, timeoutMs: opts.timeoutMs || 12000 });
                 })
                 .then(function () {
+                  if (destroyed || seekGen !== gen) return;
                   // 字卡 / 地名首次出现时才会触发 webfont 子集下载；等它落地再交帧，否则会拍到回退字体
                   var d = root.document;
                   if (d && d.fonts && d.fonts.ready) { void cardLayer.offsetHeight; return d.fonts.ready; }
                 })
                 .then(function () { return tt; });
+            }
+
+            function seek(t) {
+              var next = seekChain.then(function () {
+                var gen = ++seekGen;
+                return runSeek(t, gen);
+              });
+              seekChain = next.then(function () {}, function () {});
+              return next;
             }
 
             function sampleTimes(step) {
@@ -1327,8 +1416,9 @@
 
             function precache(popts) {
               popts = popts || {};
-              var cams = sampleTimes(popts.step || 0.5).map(function (t) { return cameraAt(shots, t); });
+              var cams = sampleTimes(popts.step || 0.5).map(function (t) { return cameraAt(shots, t, story.duration); });
               return Fx.precacheViewports(map, cams, { restore: false, timeoutMs: popts.timeoutMs }).then(function () {
+                if (geoCtrl) geoCtrl.refreshTopo();
                 return seek(0);
               }).then(function () { return { count: cams.length }; });
             }
@@ -1344,6 +1434,7 @@
               return { t: t, full: full, counts: counts, ok: issues.every(function (i) { return i.ok; }), issues: issues };
             }
 
+            var exposed = opts.expose !== false;
             var stage = {
               duration: story.duration,
               fps: story.fps || 30,
@@ -1351,13 +1442,21 @@
               story: story,
               look: lookCfg,
               shots: shots,
+              geology: geoCtrl,
               // 地名元素 { id: el }：交互页（Play）直接切 data-state，不经过 render(t)
               labels: labels.reduce(function (m, l) { m[l.id] = l.el; return m; }, {}),
               seek: seek,
               render: render,
               precache: precache,
               check: check,
-              destroy: function () { map.remove(); el.classList.remove('ms-root'); mapEl.remove(); cardLayer.remove(); },
+              destroy: function () {
+                if (geoCtrl) { geoCtrl.destroy(); geoCtrl = null; }
+                if (exposed && root.__mapstageSeek === seek) {
+                  delete root.__mapstageSeek;
+                  delete root.__mapstageDuration;
+                }
+                cleanup();
+              },
             };
 
             // compliance.full：每秒自检一次，不过就拒绝渲染
@@ -1370,7 +1469,6 @@
                 }
               });
               if (bad.length) {
-                map.remove();
                 var e = new Error('合规自检未通过：\n' + bad.map(function (m, i) { return '  ' + (i + 1) + '. ' + m; }).join('\n'));
                 e.name = 'StoryComplianceError';
                 e.errors = bad;
@@ -1379,15 +1477,19 @@
             }
 
             render(0);
-            if (opts.expose !== false) {
+            if (exposed) {
               root.__mapstageSeek = seek;
               root.__mapstageDuration = story.duration;
             }
+            settled = true;
             resolve(stage);
           } catch (err) {
-            reject(err);
+            fail(err);
           }
-        });
+        }
+        if (typeof map.on === 'function') map.on('error', onError);
+        else map.once('error', onError);
+        map.once('load', onLoad);
       });
     });
   }
@@ -1408,9 +1510,12 @@
     LIMITS: LIMITS,
     SIDE_COLORS: SIDE_COLORS,
     SAFE_AREA: SAFE_AREA,
+    LABEL_CSS: LABEL_CSS,
     TEN_DASH_INK: TEN_DASH_INK,
     TEN_DASH_LIGHT: TEN_DASH_LIGHT,
+    luminance: luminance,
     contrastRatio: contrastRatio,
+    tenDashColor: tenDashColor,
     haversineKm: haversineKm,
     bearingDeg: bearingDeg,
     sliceRoute: sliceRoute,

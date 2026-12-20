@@ -5,13 +5,13 @@
   <title>MapStage · HyperFrames composition（烘焙地图层）</title>
   <!-- HyperFrames 的确定性渲染契约不允许实时地图（实测：活 MapLibre 在 HF 里出黑底，lint 报 live_map_detected）。
        所以地图不在 HF 里跑，而是先烘成视频，HF 只负责合成：
-         1. node runtime/render.mjs preview <story> --out <dir>   → <dir>/preview.mp4（960×540，先看）
-            node runtime/render.mjs approve <dir>
-            node runtime/render.mjs final <dir>                   → <dir>/final.mp4（1920×1080@30）
-         2. 把 final.mp4 复制到本目录改名 map.mp4；把下面 data-duration 改成 story.duration，data-fps 与烘焙一致。
+         1. node runtime/render.mjs preview --story <story> --out <dir>  → <dir>/preview.mp4（960×540，先看）
+            node runtime/render.mjs approve --out <dir>
+            node runtime/render.mjs final   --out <dir>                  → <dir>/final.mp4（1920×1080@30）
+         2. 把 final.mp4 复制到本目录改名 map.mp4；把下面 data-duration 与 __timelines 里的 duration 改成 story.duration。
          3. 在 .overlay 里加 HF 自己的标题、字幕、转场（class="clip" + data-start/data-duration）。
          4. npx hyperframes lint / render
-       只想要无字卡的底图：render.mjs --layers map，HUD 层另行叠加。 -->
+       只想要无字卡的底图：render.mjs preview --story <story> --out <dir> --layers map，HUD 层另行叠加。 -->
   <style>
     html, body { margin: 0; background: #000; }
     #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }

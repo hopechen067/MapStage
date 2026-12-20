@@ -4,7 +4,7 @@ Play 层回答：**做游戏、做互动页的人，怎么用上这张古卷地�
 
 MapStage 只管地图：古卷底图、地形、地名、合规，加上游戏常用的城池圈、连线、点选、行军动画。**规则由你自己写**，回合制、卡牌、答题、互动叙事都行。MapStage 不关心你的规则，只按你给的状态画图。
 
-> **状态：v0。** 地图接口 `tuner/assets/mapstage-board.js` 可以用，接口名可能还会微调。示例：[最小用法](../examples/board-basic.html)、[三分天下](../examples/play-sanguo.html)。
+> **状态：v0。** 地图接口 `tuner/assets/mapstage-board.js` 可以用，接口名可能还会微调。示例：[最小用法](../site/examples/board-basic.html)、[三分天下](../site/examples/play-sanguo.html)。
 
 ## 适合做什么
 
@@ -120,7 +120,7 @@ board.focus('hanzhong');
 
 ## 附：示例规则 mapstage-play.js {#rules}
 
-[三分天下](../examples/play-sanguo.html) 用的规则引擎，**可选**，演示怎么把规则和地图分开。纯函数、不碰页面，同一个 seed 加同一串操作永远是同一局（存档 = `{ seed, actions }`）。
+[三分天下](../site/examples/play-sanguo.html) 用的规则引擎，**可选**，演示怎么把规则和地图分开。纯函数、不碰页面，同一个 seed 加同一串操作永远是同一局（存档 = `{ seed, actions }`）。
 
 剧本 `scenario.json`：
 

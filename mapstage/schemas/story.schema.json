@@ -12,6 +12,13 @@
     "duration": { "type": "number", "exclusiveMinimum": 0 },
     "fps": { "type": "number", "exclusiveMinimum": 0 },
     "preset": { "type": "string" },
+    "safeArea": {
+      "type": "array",
+      "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Normalized [left, top, right, bottom] safe area for fitCamera (default [0.06, 0.22, 0.94, 0.78])."
+    },
     "sites": { "type": "array", "items": { "$ref": "#/$defs/site" } },
     "routes": { "type": "array", "items": { "$ref": "#/$defs/route" } },
     "beats": { "type": "array", "items": { "$ref": "#/$defs/beat" } },
@@ -20,14 +27,15 @@
     "compliance": { "$ref": "#/$defs/compliance" },
     "look": {
       "type": "object",
-      "description": "Look overrides. basemap = a Studio basemap style id (tuner-vector.js BASEMAP_STYLES, satellite excluded); it wins over preset.ui.basemapId.",
+      "description": "Look overrides. basemap = a Studio basemap style id (mapstage-look.js BASEMAP_STYLES, satellite excluded); it wins over preset.ui.basemapId.",
       "properties": {
         "basemap": { "enum": ["natural", "atlas", "paper", "ink", "qinglv", "nightlights", "dusk"] },
         "skin": { "type": "string" },
         "terrain": { "oneOf": [{ "type": "number" }, { "const": false }] },
         "nightLights": { "type": "object", "description": "Night-lights source, same shape as map-tiles.config nightLights (image + bounds | image | tiles)." }
       }
-    }
+    },
+    "geology": { "$ref": "#/$defs/geology" }
   },
   "$defs": {
     "lngLat": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
@@ -62,6 +70,7 @@
         "width": { "type": "number", "exclusiveMinimum": 0 },
         "label": {
           "type": "object",
+          "description": "Reserved metadata in v1 (not currently rendered by mapstage-story.js).",
           "properties": { "text": { "type": "string" }, "mode": { "enum": ["visible", "calloutOnly", "hidden"] } }
         },
         "confidence": { "enum": ["A", "B", "C"] }
@@ -89,7 +98,7 @@
         },
         "center": { "$ref": "#/$defs/lngLat" },
         "zoom": { "type": "number" },
-        "pitch": { "type": "number", "minimum": 0, "maximum": 85 },
+        "pitch": { "type": "number", "minimum": 0, "maximum": 80 },
         "bearing": { "type": "number" },
         "move": { "type": "number", "exclusiveMinimum": 0 },
         "push": { "type": "number" },
@@ -121,6 +130,58 @@
         "profile": { "type": "string" },
         "full": { "type": "array", "items": { "$ref": "#/$defs/timeWindow" } },
         "tenDash": { "type": "boolean", "description": "全图时段画南海十段线，默认 true；写 false 需自担审核风险" }
+      }
+    },
+    "geologyState": {
+      "type": "object",
+      "properties": {
+        "slice": { "type": "number", "minimum": 0, "maximum": 0.98 },
+        "sliceAzimuth": { "type": "number" },
+        "lidLift": { "type": "number", "minimum": 0 },
+        "lidOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "explode": { "type": "number", "minimum": 0, "maximum": 1 },
+        "verticalScale": { "type": "number", "exclusiveMinimum": 0 },
+        "surfaceMode": { "enum": ["map", "lithology", "blend"] },
+        "showFaults": { "type": "boolean" },
+        "showBoreholes": { "type": "boolean" },
+        "ghostCutHalf": { "type": "boolean" },
+        "highlightLayer": { "type": "string" },
+        "hiddenLayers": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "geologyKeyframe": {
+      "type": "object",
+      "required": ["t"],
+      "properties": {
+        "t": { "type": "number", "minimum": 0 },
+        "ease": { "enum": ["linear", "smooth"] },
+        "slice": { "type": "number", "minimum": 0, "maximum": 0.98 },
+        "sliceAzimuth": { "type": "number" },
+        "lidLift": { "type": "number", "minimum": 0 },
+        "lidOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "explode": { "type": "number", "minimum": 0, "maximum": 1 },
+        "verticalScale": { "type": "number", "exclusiveMinimum": 0 },
+        "surfaceMode": { "enum": ["map", "lithology", "blend"] },
+        "showFaults": { "type": "boolean" },
+        "showBoreholes": { "type": "boolean" },
+        "ghostCutHalf": { "type": "boolean" },
+        "highlightLayer": { "type": "string" },
+        "hiddenLayers": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "geology": {
+      "type": "object",
+      "description": "3D geological block model and deterministic timeline keyframes (see geology.schema.json).",
+      "properties": {
+        "model": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "object" }
+          ]
+        },
+        "template": { "type": "string" },
+        "initial": { "$ref": "#/$defs/geologyState" },
+        "keyframes": { "type": "array", "items": { "$ref": "#/$defs/geologyKeyframe" } }
       }
     }
   }

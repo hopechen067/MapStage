@@ -7,6 +7,15 @@
   <meta name="description" content="MapStage 文档：快速上手、安装 skill、Preset / Story 规范、镜头、合规、宿主与渲染、运行时 API、长征系列地图经验与路线图。">
   <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;700;900&display=swap" rel="stylesheet">
+  <script>
+    /* 明暗偏好先于样式生效，避免闪白 */
+    (function () {
+      try {
+        var t = localStorage.getItem('mapstage-site-theme');
+        if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
@@ -39,6 +48,7 @@
           ['compliance', '合规 Compliance', 'compliance.md'],
           ['hosts', '宿主与渲染 Hosts', 'hosts.md'],
           ['play', '游戏地图 Play', 'play.md'],
+          ['geology', '地质建模 Geology', 'geology.md'],
         ] },
         { title: 'API 参考', pages: [
           ['api', 'API 总览', 'api.md'],
@@ -77,7 +87,8 @@
       function link(href) {
         if (/^(https?:|mailto:|#)/.test(href)) return href;
         var parts = href.split('#');
-        var path = decodeURIComponent(parts[0]);
+        var path = parts[0];
+        try { path = decodeURIComponent(path); } catch (_) {}
         var hash = parts[1] ? '#' + parts[1] : '';
         var file = path.replace(/^\.\//, '');
         if (BY_FILE[file]) return '?p=' + BY_FILE[file] + hash;
@@ -179,7 +190,9 @@
             injectExamples(doc, page.id);
             renderToc(out.toc);
             if (location.hash) {
-              var target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+              var hashId = location.hash.slice(1);
+              try { hashId = decodeURIComponent(hashId); } catch (_) {}
+              var target = document.getElementById(hashId);
               if (target) target.scrollIntoView();
             } else {
               window.scrollTo(0, 0);

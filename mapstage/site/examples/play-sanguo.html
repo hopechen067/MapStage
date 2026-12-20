@@ -75,7 +75,7 @@
   <script src="../studio/assets/mapstage-story.js"></script>
   <script src="../studio/assets/mapstage-board.js"></script>
   <script src="../studio/assets/mapstage-play.js"></script>
-  <script id="example-src">
+  <script>
     // 地图：MapStageBoard（底图、地名、城池圈、连线、点选、行军动画）
     // 规则：MapStagePlay（示例用的回合制规则，换成你自己的也行）
     const $ = (id) => document.getElementById(id);
@@ -84,13 +84,39 @@
     let sc, board, game, view, save, sel = null, target = null, busy = false;
     const site = {}, faction = {};
 
+    function el(tag, attrs, children) {
+      const node = document.createElement(tag);
+      if (attrs) {
+        Object.keys(attrs).forEach((k) => {
+          if (k === 'className') node.className = attrs[k];
+          else if (k === 'style') Object.assign(node.style, attrs[k]);
+          else if (k === 'disabled') node.disabled = !!attrs[k];
+          else node.setAttribute(k, String(attrs[k]));
+        });
+      }
+      if (children != null) {
+        const list = Array.isArray(children) ? children : [children];
+        list.forEach((ch) => {
+          if (ch == null) return;
+          node.appendChild(typeof ch === 'string' || typeof ch === 'number' ? document.createTextNode(String(ch)) : ch);
+        });
+      }
+      return node;
+    }
+
+    async function fetchJson(url, label) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('载入 ' + label + ' 失败：HTTP ' + res.status);
+      return res.json();
+    }
+
     async function boot() {
       const scUrl = new URL('./play-sanguo.json', location.href);
-      sc = await (await fetch(scUrl)).json();
+      sc = await fetchJson(scUrl, '剧本');
       P.validateScenario(sc);
       sc.sites.forEach((s) => { site[s.id] = s; });
       sc.factions.forEach((f) => { faction[f.id] = f; });
-      const preset = await (await fetch(new URL(sc.preset, scUrl))).json();
+      const preset = await fetchJson(new URL(sc.preset, scUrl), 'preset');
       board = await MapStageBoard.create($('stage'), { preset, sites: sc.sites, links: sc.links, preserve: true });
       window.board = board;
       board.on('pick', onPick);
@@ -108,7 +134,7 @@
     function newGame(seed, actions) {
       save = { seed, actions: [] };
       game = P.createGame(sc, { seed });
-      $('log').innerHTML = '';
+      $('log').replaceChildren();
       logTurn();
       (actions || []).forEach((a) => {
         try { const r = P.apply(game, sc, a); game = r.state; save.actions.push(a); r.events.forEach(logEvent); } catch (e) { /* 旧存档不兼容就停在这里 */ }
@@ -149,9 +175,18 @@
 
     function drawPanel() {
       const me = faction[game.player];
-      $('hud').innerHTML = '<span class="dot" style="background:' + me.color + '"></span>' + me.name + ' · ' + P.dateLabel(game) + ' · 第 ' + game.turn + ' 回合';
-      $('tags').innerHTML = sc.factions.map((f) => '<span><i class="dot" style="background:' + f.color + ';width:9px;height:9px;border-radius:50%;display:inline-block"></i>' +
-        f.name + ' ' + P.citiesOf(view, f.id).length + ' 城 / ' + P.citiesOf(view, f.id).reduce((n, id) => n + view.cities[id].troops, 0) + ' 千</span>').join('');
+      $('hud').replaceChildren(
+        el('span', { className: 'dot', style: { background: me.color } }),
+        document.createTextNode(me.name + ' · ' + P.dateLabel(game) + ' · 第 ' + game.turn + ' 回合')
+      );
+      $('tags').replaceChildren(...sc.factions.map((f) => {
+        const owned = P.citiesOf(view, f.id);
+        const troops = owned.reduce((n, id) => n + view.cities[id].troops, 0);
+        return el('span', null, [
+          el('i', { className: 'dot', style: { background: f.color, width: '9px', height: '9px', borderRadius: '50%', display: 'inline-block' } }),
+          f.name + ' ' + owned.length + ' 城 / ' + troops + ' 千',
+        ]);
+      }));
       $('end').disabled = busy || !!game.winner;
       drawInfo();
       if (game.winner) {
@@ -163,31 +198,44 @@
     function drawInfo() {
       const box = $('info');
       if (!sel) {
-        box.innerHTML = '<h3>点一座己方城池</h3><p>每座城每回合只能做一件事：征兵，或向相邻城出兵（己方城是调兵，他方城是攻城）。</p>';
+        box.replaceChildren(
+          el('h3', null, '点一座己方城池'),
+          el('p', null, '每座城每回合只能做一件事：征兵，或向相邻城出兵（己方城是调兵，他方城是攻城）。')
+        );
         return;
       }
       const c = game.cities[sel];
       const R = P.rulesOf(sc);
       const acts = P.actionsFor(game, sc, sel);
-      let html = '<h3>' + site[sel].name + ' · ' + faction[c.owner].name + '</h3><p>守军 ' + c.troops + ' 千（上限 ' + R.cap + '）。' +
-        (c.owner !== game.player ? '' : game.acted[sel] ? '本回合已行动。' : '点相邻城池出兵。') + '</p>';
+      const nodes = [
+        el('h3', null, site[sel].name + ' · ' + faction[c.owner].name),
+        el('p', null, '守军 ' + c.troops + ' 千（上限 ' + R.cap + '）。' +
+          (c.owner !== game.player ? '' : game.acted[sel] ? '本回合已行动。' : '点相邻城池出兵。')),
+      ];
       if (c.owner === game.player && !game.acted[sel]) {
-        html += '<div class="row"><button type="button" id="recruit"' + (acts.some((a) => a.type === 'recruit') ? '' : ' disabled') + '>征兵 +' + R.recruit + '</button></div>';
+        const recruitBtn = el('button', { type: 'button', id: 'recruit', disabled: !acts.some((a) => a.type === 'recruit') }, '征兵 +' + R.recruit);
+        recruitBtn.onclick = () => act({ type: 'recruit', city: sel });
+        nodes.push(el('div', { className: 'row' }, recruitBtn));
         if (target) {
           const t = game.cities[target];
           const attack = t.owner !== game.player;
           const def = attack ? '，守军约 ' + t.troops + ' 千 × 城防 ' + R.defense : '';
-          html += '<p style="margin-top:10px">' + (attack ? '攻打 ' : '调兵到 ') + site[target].name + def + '</p>' +
-            '<div class="row"><input type="range" id="n" min="1" max="' + (c.troops - 1) + '" value="' + (c.troops - 1) + '" aria-label="出兵数">' +
-            '<span class="num" id="nv">' + (c.troops - 1) + ' 千</span></div>' +
-            '<div class="row"><button type="button" class="primary" id="go">' + (attack ? '出兵' : '调兵') + '</button><button type="button" id="cancel">取消</button></div>';
+          const maxSend = Math.max(1, c.troops - 1);
+          const range = el('input', { type: 'range', id: 'n', min: 1, max: maxSend, value: maxSend, 'aria-label': '出兵数' });
+          const num = el('span', { className: 'num', id: 'nv' }, maxSend + ' 千');
+          range.oninput = () => { num.textContent = range.value + ' 千'; };
+          const goBtn = el('button', { type: 'button', className: 'primary', id: 'go' }, attack ? '出兵' : '调兵');
+          goBtn.onclick = () => act({ type: 'march', from: sel, to: target, troops: Number(range.value) });
+          const cancelBtn = el('button', { type: 'button', id: 'cancel' }, '取消');
+          cancelBtn.onclick = () => { target = null; draw(); };
+          nodes.push(
+            el('p', { style: { marginTop: '10px' } }, (attack ? '攻打 ' : '调兵到 ') + site[target].name + def),
+            el('div', { className: 'row' }, [range, num]),
+            el('div', { className: 'row' }, [goBtn, cancelBtn])
+          );
         }
       }
-      box.innerHTML = html;
-      if ($('recruit')) $('recruit').onclick = () => act({ type: 'recruit', city: sel });
-      if ($('n')) $('n').oninput = () => { $('nv').textContent = $('n').value + ' 千'; };
-      if ($('go')) $('go').onclick = () => act({ type: 'march', from: sel, to: target, troops: Number($('n').value) });
-      if ($('cancel')) $('cancel').onclick = () => { target = null; draw(); };
+      box.replaceChildren(...nodes);
     }
 
     // ── 点选：board 告诉你点了哪座城（id 为 null = 点在空地） ──
@@ -235,16 +283,24 @@
     }
 
     // ── 战报 ──
-    function logTurn() { addLog('<li class="turn">' + P.dateLabel(game) + '</li>'); }
-    function addLog(html) { const log = $('log'); log.insertAdjacentHTML('beforeend', html); log.scrollTop = log.scrollHeight; }
-    const fname = (id) => '<b style="color:' + faction[id].color + '">' + faction[id].name + '</b>';
+    function addLog(li) { const log = $('log'); log.appendChild(li); log.scrollTop = log.scrollHeight; }
+    function logTurn() { addLog(el('li', { className: 'turn' }, P.dateLabel(game))); }
+    const fname = (id) => el('b', { style: { color: faction[id].color } }, faction[id].name);
     function logEvent(ev) {
-      if (ev.type === 'recruit') addLog('<li>' + fname(ev.faction) + ' ' + site[ev.city].name + ' 征兵 +' + ev.n + '</li>');
-      else if (ev.type === 'march') addLog('<li>' + fname(ev.faction) + ' ' + site[ev.from].name + ' → ' + site[ev.to].name + ' 调兵 ' + ev.n + '</li>');
-      else if (ev.type === 'battle') addLog('<li>' + fname(ev.attacker) + ' ' + site[ev.from].name + ' 攻 ' + site[ev.to].name + '（' + ev.n + ' 对 ' + ev.d + '）：' +
-        (ev.win ? '<b>克城</b>，余 ' + ev.left : '败退，回 ' + ev.back) + '</li>');
-      else if (ev.type === 'eliminated') addLog('<li><b>' + faction[ev.faction].name + '亡</b></li>');
-      else if (ev.type === 'turn') logTurn();
+      if (ev.type === 'recruit') {
+        addLog(el('li', null, [fname(ev.faction), ' ' + site[ev.city].name + ' 征兵 +' + ev.n]));
+      } else if (ev.type === 'march') {
+        addLog(el('li', null, [fname(ev.faction), ' ' + site[ev.from].name + ' → ' + site[ev.to].name + ' 调兵 ' + ev.n]));
+      } else if (ev.type === 'battle') {
+        const parts = [fname(ev.attacker), ' ' + site[ev.from].name + ' 攻 ' + site[ev.to].name + '（' + ev.n + ' 对 ' + ev.d + '）：'];
+        if (ev.win) parts.push(el('b', null, '克城'), '，余 ' + ev.left);
+        else parts.push('败退，回 ' + ev.back);
+        addLog(el('li', null, parts));
+      } else if (ev.type === 'eliminated') {
+        addLog(el('li', null, el('b', null, faction[ev.faction].name + '亡')));
+      } else if (ev.type === 'turn') {
+        logTurn();
+      }
     }
 
     boot().catch((e) => { $('bad').textContent = String(e && e.message || e); });

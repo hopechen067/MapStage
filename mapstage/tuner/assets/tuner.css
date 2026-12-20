@@ -1,60 +1,12 @@
-/* MapStage Studio（调参台）。颜色 token 与官网 site.css 同源，明暗跟随官网偏好。
+@import url('tokens.css');
+
+/* MapStage Studio（调参台）。颜色与字体 token 由 tokens.css 与官网同源提供，明暗跟随官网偏好。
    地图画布和古卷滤镜叠层不受主题影响；只有 chrome 与参数面板换肤。 */
 :root {
-  --paper: #f3eee3;
-  --paper-2: #ebe3d3;
-  --card: #fbf8f1;
-  --ink: #241b14;
-  --ink-2: #5a4d40;
-  --ink-3: #8a7b69;
-  --rule: #ddd2bf;
-  --seal: #b3332a;
-  --seal-ink: #fff7ee;
-  --water: #2e5f6e;
-  --gold: #9a6b2c;
-  --shadow: 0 1px 2px rgba(36, 27, 20, 0.06), 0 8px 24px rgba(36, 27, 20, 0.12);
-  --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
-  --sans: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
-  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Consolas, monospace;
   --map-bg: #04070d;
   --chrome-h: 52px;
   --panel-w: 360px;
   --radius: 8px;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --paper: #16130f;
-    --paper-2: #1e1a15;
-    --card: #221d17;
-    --ink: #ece4d4;
-    --ink-2: #c3b6a0;
-    --ink-3: #8d806c;
-    --rule: #3a3229;
-    --seal: #d2564a;
-    --seal-ink: #1a0f0b;
-    --water: #7fb2bf;
-    --gold: #d6a85e;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
-    color-scheme: dark;
-  }
-}
-
-:root[data-theme='dark'] {
-  --paper: #16130f;
-  --paper-2: #1e1a15;
-  --card: #221d17;
-  --ink: #ece4d4;
-  --ink-2: #c3b6a0;
-  --ink-3: #8d806c;
-  --rule: #3a3229;
-  --seal: #d2564a;
-  --seal-ink: #1a0f0b;
-  --water: #7fb2bf;
-  --gold: #d6a85e;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
-  color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -344,38 +296,6 @@ select.btn-select {
   border-radius: 4px;
 }
 
-/* 河流名称：无底无框，字号略小于城池，不抢视线 */
-.river-label {
-  font: 500 11px/1.15 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  color: #9ec4d0;
-  white-space: nowrap;
-  pointer-events: none;
-  letter-spacing: 0.04em;
-  text-shadow: 0 0 3px rgba(232, 214, 176, 0.85), 0 0 6px rgba(232, 214, 176, 0.45), 0 1px 0 rgba(255, 248, 230, 0.35);
-  user-select: none;
-  opacity: 0.88;
-}
-.river-label.tier-main { font-size: 11px; font-weight: 500; color: #a8cdd8; }
-.river-label.tier-side { font-size: 10px; color: #93b8c4; opacity: 0.8; }
-
-/* 主湖名称：同样无底，略偏水色 */
-.lake-label {
-  font: 500 11px/1.15 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  color: #8ebfd0;
-  white-space: nowrap;
-  pointer-events: none;
-  letter-spacing: 0.05em;
-  text-shadow: 0 0 3px rgba(232, 214, 176, 0.85), 0 0 6px rgba(232, 214, 176, 0.45), 0 1px 0 rgba(255, 248, 230, 0.35);
-  user-select: none;
-  opacity: 0.9;
-}
-.lake-label.tier-main { font-size: 11px; font-weight: 500; color: #8ebfd0; }
-.lake-label.tier-side { display: none; /* 仅主湖 */ }
-
-/* 拖镜/飞镜时藏 HTML 河湖名，idle 观感不变，少一层每帧合成 */
-.maplibregl-map.antique-lod-labels .river-label,
-.maplibregl-map.antique-lod-labels .lake-label { visibility: hidden; }
-
 .maplibregl-ctrl-attrib {
   font-size: 10px !important;
   background: color-mix(in srgb, var(--paper) 80%, transparent) !important;
@@ -519,29 +439,18 @@ details.group > summary::before {
 details.group[open] > summary::before { transform: rotate(90deg); }
 details.group > summary:hover { background: var(--paper-2); }
 .group-body {
-  padding: 4px 12px 14px;
+  padding: 12px 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   border-top: 1px solid var(--rule);
-  padding-top: 12px;
 }
 
 /* 控件行 */
-.ctrl { display: flex; flex-direction: column; gap: 4px; }
+.ctrl, .field-range { display: flex; flex-direction: column; gap: 4px; }
 .ctrl-row { display: flex; align-items: center; gap: 8px; }
-.ctrl label { font-size: 12px; color: var(--ink-2); flex: 1; min-width: 0; }
-.ctrl .val {
-  font: 12px var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-  min-width: 48px;
-  text-align: right;
-}
-
-.field-range { display: flex; flex-direction: column; gap: 4px; }
-.field-range label { font-size: 12px; color: var(--ink-2); flex: 1; min-width: 0; }
-.field-range .val {
+.ctrl label, .field-range label { font-size: 12px; color: var(--ink-2); flex: 1; min-width: 0; }
+.ctrl .val, .field-range .val {
   font: 12px var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -609,8 +518,7 @@ input[type="color"] {
 }
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
 input[type="color"]::-webkit-color-swatch { border: none; border-radius: 2px; }
-input[type="text"].hex,
-input[type="text"].num {
+input[type="text"].hex {
   width: 78px;
   background: var(--paper);
   border: 1px solid var(--rule);
@@ -620,8 +528,7 @@ input[type="text"].num {
   padding: 3px 6px;
   outline: none;
 }
-input[type="text"].hex:focus,
-input[type="text"].num:focus { border-color: var(--ink-3); }
+input[type="text"].hex:focus { border-color: var(--ink-3); }
 
 .rgba-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rgba-row .alpha-wrap { flex: 1; min-width: 100px; display: flex; align-items: center; gap: 6px; }
@@ -737,6 +644,97 @@ button.tgl:disabled { opacity: 0.45; cursor: not-allowed; }
   background: var(--seal);
   border-color: var(--seal);
   color: var(--seal-ink);
+}
+
+/* 地质建模面板 */
+.geo-pick-readout {
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--rule);
+  background: var(--paper-2);
+  font: 12px/1.45 var(--mono);
+  color: var(--ink-2);
+}
+.geo-range-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.geo-range-row + .geo-range-row { margin-top: 8px; }
+.geo-stratum-row {
+  display: grid;
+  grid-template-columns: 16px 24px 1fr 68px 54px auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--rule);
+}
+.geo-stratum-row.hi { background: color-mix(in srgb, var(--seal) 12%, transparent); border-radius: 4px; }
+.geo-stratum-row input[type="color"] {
+  width: 24px;
+  height: 22px;
+  padding: 1px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--card);
+}
+.geo-in-name, .geo-in-litho, .geo-in-thick {
+  min-width: 0;
+  padding: 3px 5px;
+  font-size: 11px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.geo-in-thick { font-family: var(--mono); text-align: right; }
+.geo-event-row {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.geo-event-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.geo-ev-badge {
+  font: 10px/1 var(--mono);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  color: var(--ink-2);
+  flex: none;
+}
+.geo-ev-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.geo-event-slider {
+  display: grid;
+  grid-template-columns: 58px 1fr 48px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.geo-import-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 86px;
+  padding: 6px 8px;
+  font: 11px/1.4 var(--mono);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  resize: vertical;
+}
+.geo-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
 }
 
 #toast {

@@ -27,34 +27,34 @@
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="studio/assets/vector-paint.js"></script>
   <script src="studio/assets/map-fx.js"></script>
+  <script src="studio/assets/mapstage-look.js"></script>
   <script src="studio/assets/mapstage-story.js"></script>
   <script src="studio/assets/mapstage-hosts.js"></script>
   <script>
-    // 轻量指纹：story + preset 原文。截帧器用它判断「续拍的旧帧是不是同一份数据拍的」。
-    function fingerprint(text) {
-      var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-      for (var i = 0; i < text.length; i++) {
-        var c = text.charCodeAt(i);
-        h1 = Math.imul(h1 ^ c, 2654435761);
-        h2 = Math.imul(h2 ^ c, 1597334677);
-      }
-      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-      return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-    }
-
     (async function boot() {
       var q = new URLSearchParams(location.search);
       var storyUrl = new URL(q.get('story') || 'examples/story-hexi.json', location.href);
-      var storyText = await (await fetch(storyUrl)).text();
+      var storyRes = await fetch(storyUrl);
+      if (!storyRes.ok) throw new Error('Failed to load story (' + storyRes.status + '): ' + storyUrl);
+      var storyText = await storyRes.text();
       var story = JSON.parse(storyText);
       var presetText = '{}';
       var preset = {};
       if (story.preset) {
-        presetText = await (await fetch(new URL(story.preset, storyUrl))).text();
+        var presetUrl = new URL(story.preset, storyUrl);
+        var presetRes = await fetch(presetUrl);
+        if (!presetRes.ok) throw new Error('Failed to load preset (' + presetRes.status + '): ' + presetUrl);
+        presetText = await presetRes.text();
         preset = JSON.parse(presetText);
       }
-      var stage = await MapStage.mount(document.getElementById('stage'), { preset: preset, story: story, preserve: true });
+      var geologyText = '';
+      if (story.geology && typeof story.geology.model === 'string') {
+        var geoUrl = new URL(story.geology.model, storyUrl);
+        var geoRes = await fetch(geoUrl);
+        if (!geoRes.ok) throw new Error('Failed to load geology (' + geoRes.status + '): ' + geoUrl);
+        geologyText = await geoRes.text();
+      }
+      var stage = await MapStage.mount(document.getElementById('stage'), { preset: preset, story: story, storyUrl: storyUrl.href, preserve: true });
       window.stage = stage;
       // 把 story 里出现过的全部文字预载进 webfont，否则首次出现的字会先用回退字体
       var allText = '';
@@ -63,7 +63,7 @@
         else if (Array.isArray(v)) v.forEach(walk);
         else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { walk(v[k]); });
       })([story.sites, story.cards, story.beats]);
-      await Promise.all(['400', '600', '700', '900'].map(function (w) {
+      await Promise.all(['600', '700', '900'].map(function (w) {
         return document.fonts.load(w + ' 20px "Noto Serif SC"', allText).catch(function () {});
       }));
       await document.fonts.ready;
@@ -74,7 +74,7 @@
         fps: stage.fps,
         width: innerWidth,
         height: innerHeight,
-        hash: fingerprint(storyText + '\n' + presetText),
+        hash: MapStage.hosts.fingerprint(storyText + '\n' + presetText + (geologyText ? '\n' + geologyText : '')),
       };
       window.__mapstageReady = true;
       // 被 iframe 嵌入（Remotion 等）时，用 postMessage 接受 seek
